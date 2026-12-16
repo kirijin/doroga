@@ -1,0 +1,16 @@
+[Unit]
+Description=zapret DPI evasion (nfqws, aeza VPS hostlist)
+After=network.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/iptables -t mangle -I OUTPUT -d __VPS_IP__ -p tcp --dport 8443 -j NFQUEUE --queue-num 200
+ExecStartPre=/usr/sbin/iptables -t mangle -I OUTPUT -d __VPS_IP__ -p udp --dport 51820 -j NFQUEUE --queue-num 200
+ExecStart=/usr/local/bin/nfqws --qnum=200 --dpi-desync=fake,disorder2 --dpi-desync-fooling=badseq --dpi-desync-autottl --dpi-desync-split-pos=1 --ipset=/var/lib/zapret/ipset
+Restart=always
+RestartSec=5
+ExecStopPost=/usr/sbin/iptables -t mangle -D OUTPUT -d __VPS_IP__ -p tcp --dport 8443 -j NFQUEUE --queue-num 200
+ExecStopPost=/usr/sbin/iptables -t mangle -D OUTPUT -d __VPS_IP__ -p udp --dport 51820 -j NFQUEUE --queue-num 200
+
+[Install]
+WantedBy=multi-user.target

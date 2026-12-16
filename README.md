@@ -1,0 +1,141 @@
+# doroga
+
+**Headless VPN stack that survives Russian DPI.** One control plane routes
+your traffic across four transports (REALITY, AmneziaWG, ShadowTLS v3,
+upstream providers), picks whichever works right now, and blocks ads,
+scam, and malware before they reach any app on the machine.
+
+Everything about it is automatic. Block lists update themselves. Subscriptions
+refresh hourly. When a transport dies to censorship, the watchdog escalates to
+the next alive one and quietly returns when the first recovers. Emergency tuning lives in a
+strategy menu, not in config files.
+
+## Interactive menu
+
+Run **`doroga`** with no arguments for a full-screen menu — live tier health
+on top, numbered actions below (switch, deep test, strategy, engines, logs).
+`q` quits, empty input refreshes the status, every option is wired.
+
+## Quick start
+
+All root matters: file capabilities, the nfqws binary, runtime libraries,
+the zapret service: happen in a **single sudo prompt**:
+
+```console
+sudo bash ~/.doroga/root-setup.sh
+```
+
+After that, everything runs as your user:
+
+```console
+doroga start          # core + AWG engine + ShadowTLS engine
+doroga switch aeza    # pick a tier: aeza, blanc, 4diana, us, de, se, shadowtls
+doroga status         # selector, tier health, engines
+```
+
+> [!IMPORTANT]
+> `doroga stop` leaves the machine **unprotected**: traffic goes direct with
+> your real IP.
+
+## How it routes
+
+The main sing-box process classifies every connection:
+
+- **RU domains and geosite categories** (banks, government, retail, media) go
+  **direct**: fast, and they work without a tunnel.
+- **Block categories** (ads, scam, phishing, malware, gambling, fake news)
+  are blackholed at the routing layer. `curl` to a blocked host dies in
+  **4 milliseconds**.
+- **Dead-blocked services** (YouTube, Telegram, Discord, Instagram, X) and
+  anything on the censored-lists go through the tunnel, with DNS resolved
+  through Quad9 over that tunnel so ISP DNS poisoning never applies.
+- **Everything else** goes direct. Split-tunnel is the default mode.
+
+Transport selection runs through a selector with per-tier health checks.
+The tiers, in priority order: `auto-aeza` (REALITY + AWG via side-kick),
+`auto-blanc`, `auto-diana`, country pools, `shadowtls-aeza`.
+
+## The side-kick engines
+
+Two protocols that sing-box 1.14 can't host as urltest members run as their
+own processes, each exposing a local SOCKS port the main core references:
+
+| Engine | Port | Transport |
+|---|---|---|
+| `doroga-awg.service` | `127.0.0.1:18394` | AmneziaWG → VPS UDP 51820 |
+| `doroga-stls.service` | `127.0.0.1:18395` | ShadowTLS v3 → VPS 9443 |
+
+The engines carry **IP-only destinations**: the main core resolves every
+hostname through Quad9 DoH first, because the amnezia-box fork's internal
+DNS resolver is broken. SOCKS v4 enforces that contract by protocol.
+
+> [!NOTE]
+> ShadowTLS is opportunistic under an active DPI window. When Rostelecom
+> drops new TCP handshakes to the VPS, the ShadowTLS tunnel stalls like
+> every other TCP transport: and recovers the moment the window lifts.
+> AWG rides UDP, which the DPI currently leaves alone.
+
+## Strategy menu
+
+Per-protocol tuning without config spelunking:
+
+```console
+doroga strategy zapret list                     # 5 desync presets
+doroga strategy zapret set disorder             # switch strategy
+doroga strategy reality sni www.apple.com       # cover SNI
+doroga strategy reality fingerprint chrome      # uTLS fingerprint
+doroga strategy awg junk 10 1 3                 # junk packet profile
+doroga strategy stls fingerprint safari         # handshake disguise
+doroga strategy mux on                          # REALITY multiplexing (off by default)
+```
+
+Each command writes the right file, rebuilds, and applies through the
+never-interrupt guard.
+
+## Custom subscriptions
+
+```console
+doroga sub add <url> [name]     # auto-detects sing-box JSON, Clash YAML,
+doroga sub list                 # share-link lists, or base64; converts to
+doroga sub remove <name>        # sing-box and builds an auto-<name> tier
+```
+
+## zapret integration
+
+`nfqws` (bol-van zapret v72.13, built from source) runs as a system service,
+steering packets for the VPS IP through an NFQUEUE: fake packets poison the
+DPI's inspection, `disorder2` defeats reassembly, `autottl` adapts to your
+hop distance. It covers **both** TCP (the REALITY handshake) and UDP (the
+AWG handshake): transparent to every application.
+
+> [!TIP]
+> `doroga strategy zapret list` shows the active desync strategy and the
+> five presets. Switching presets rewrites the service file and prints the
+> one-liner to apply it.
+
+## Design decisions
+
+- **IPv6 stays on.** Russian DPI enforces weaker on v6. That is an escape
+  hatch, not a leak to plug.
+- **Multiplexing is off.** It starves rate-based triggers but its traffic
+  pattern is itself fingerprintable. Available via `strategy mux on`.
+- **Fragmentation lives in zapret**, not the cores. One layer does packet
+  surgery for the whole machine.
+
+## Requirements
+
+Linux with a standard kernel (NFQUEUE, virtio), systemd user session,
+python3. The core binaries: sing-box (amnezia-box fork, AWG-capable) and
+nfqws, both built from source in containers: no host build toolchain
+needed. Runs on any Linux where you have a user account; the root matters
+are one prompt away.
+
+## Troubleshooting
+
+`doroga test` probes every tier and prints per-tier verdicts.
+`journalctl --user -u doroga -f` follows the core. The engines log to their
+own units: `doroga-awg`, `doroga-stls`.
+
+`~/notes/rostelecom-dpi-research.md` documents the observed DPI behavior
+(which ports get dropped, which get MITM'd, which survived) and the
+countermeasure ranking that shaped this design.

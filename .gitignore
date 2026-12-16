@@ -1,0 +1,26 @@
+bin/
+rules/
+cache*
+watchdog.state
+pending.json
+last_hash
+__pycache__/
+aeza_sub_token
+aeza_identity.json
+aeza_sub_url
+awg-client1.conf
+*.staged
+*.bak
+# secrets added in the release pass — never commit these
+config.json
+aeza_params.json
+shadowtls_pass
+stls-engine.json
+awg-engine.json
+shadowtls-client.json
+routing_mode
+tun_enabled
+libs/
+*.log
+hosts.json
+blanc_sub_url

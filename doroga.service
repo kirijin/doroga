@@ -1,0 +1,10 @@
+[Unit]
+Description=doroga — headless VPN (aeza > blanc > 4diana)
+
+[Service]
+ExecStart=%h/.doroga/bin/sing-box run -c %h/.doroga/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
