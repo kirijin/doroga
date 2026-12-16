@@ -69,19 +69,22 @@ fi
 chmod 600 "$APP"/aeza_sub_url "$APP"/aeza_identity.json "$APP"/shadowtls_pass 2>/dev/null || true
 
 # --- engines: generate configs locally (bins are fetched by first build/update) ---
+if [ ! -f "$APP/stls-engine.json" ]; then
 python3 - <<'PY' 2>/dev/null || true
 import json, os
 app = os.path.expanduser('~/.doroga')
 pw = open(os.path.join(app, 'shadowtls_pass')).read().strip()
 stls = {
   "log": {"level": "warn"}, "inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": 18395}],
-  "outbounds": [{"type": "shadowtls", "tag": "shadowtls-aeza", "server": "$HVPS", "server_port": 9443,
+  "outbounds": [{"type": "shadowtls", "tag": "shadowtls-aeza", "server": "__VPS_IP__", "server_port": 9443,
                   "version": 3, "password": pw, "tls": {"enabled": True, "utls": {"enabled": True, "fingerprint": "chrome"}}},
                  {"type": "direct", "tag": "direct"}],
   "dns": {"servers": [{"type": "udp", "tag": "dns-udp", "server": "1.1.1.1"}], "final": "dns-udp"},
   "route": {"rules": [{"port": 53, "outbound": "direct"}], "final": "shadowtls-aeza"}}
 json.dump(stls, open(os.path.join(app, 'stls-engine.json'), 'w'), indent=1); os.chmod(os.path.join(app, 'stls-engine.json'), 0o600)
 PY
+sed -i "s/__VPS_IP__/$HVPS/g" "$APP/stls-engine.json"
+fi
 
 # --- systemd user units for the engines ---
 cat > "$HOME/.config/systemd/user/doroga-stls.service" <<UNIT

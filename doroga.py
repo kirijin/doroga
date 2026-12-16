@@ -764,7 +764,7 @@ def cmd_build(force=False):
       "log": {"level": "warn", "timestamp": True},
       "experimental": {"clash_api": {"external_controller": "127.0.0.1:9097", "secret": secret},
                         "cache_file": {"enabled": True, "path": CACHE}},
-  "dns": {"servers": [
+  "dns": {"strategy": "ipv4_only", "servers": [
           {"type": "https", "tag": "remote-doh", "server": "9.9.9.9", "path": "/dns-query"},
           {"type": "local", "tag": "dns-local"},
           {"type": "udp", "tag": "direct-dns", "server": "77.88.8.8"}],
