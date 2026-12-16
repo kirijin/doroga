@@ -24,3 +24,4 @@ libs/
 *.log
 hosts.json
 blanc_sub_url
+local_ports.json

@@ -43,6 +43,13 @@ TIERS_EXTRA = {'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}
 DIANA_URL = "https://raw.githubusercontent.com/EEvanescence/4Diana/main/Singbox.json"
 
 
+def _local_ports():
+    lp = os.path.join(APP, 'local_ports.json')
+    ports = {"mixed": 20808, "awg": 18394, "stls": 18395}
+    if os.path.exists(lp):
+        ports.update(json.load(open(lp)))
+    return ports
+
 def _hosts():
     """Private deployment config: VPS IP, blanc URL. Never in git."""
     hp = os.path.join(APP, 'hosts.json')
@@ -528,6 +535,7 @@ def cmd_sub(args):
 
 
 def cmd_build(force=False):
+    _lp = _local_ports()
     """force=True applies immediately even with a working connection (explicit user action)."""
     # ---------- aeza: prefer the sub URL, fall back to static identity ----------
     aeza = None
@@ -561,7 +569,7 @@ def cmd_build(force=False):
     st_out = None
     st_engine_cfg = os.path.join(APP, 'stls-engine.json')
     if os.path.exists(st_engine_cfg):
-        st_out = {"type": "socks", "tag": "shadowtls-aeza", "server": "127.0.0.1", "server_port": 18395,
+        st_out = {"type": "socks", "tag": "shadowtls-aeza", "server": "127.0.0.1", "server_port": _lp["stls"],
                    "version": "4", "domain_resolver": "remote-doh"}
         print("shadowtls tier: via the side-kick engine (socks 18395)")
     else:
@@ -622,7 +630,7 @@ def cmd_build(force=False):
         diana_nodes.append(o)
     awg_engine = os.path.join(APP, 'awg-engine.json')
     awg_socks_member = {"type": "socks", "tag": "aeza-awg", "server": "127.0.0.1",
-                         "server_port": 18394, "version": "4",
+                         "server_port": _lp["awg"], "version": "4",
                          "domain_resolver": "remote-doh"} if os.path.exists(awg_engine) else None
     custom_subs_nodes, custom_tiers = [], []
     for cs in json.load(open(os.path.join(APP, 'custom_subs.json'))) if os.path.exists(os.path.join(APP, 'custom_subs.json')) else []:
@@ -736,7 +744,7 @@ def cmd_build(force=False):
         caps_ok = 'cap_net_admin' in (rc_.stdout + rc_.stderr)
         if not caps_ok:
             print("WARN: tun_enabled but caps missing on the core - TUN skipped")
-    inbounds = [{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 20808}]
+    inbounds = [{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": _lp["mixed"]}]
     if tun_on and caps_ok:
         inbounds.insert(0, {"type": "tun", "tag": "tun-in", "interface_name": "doroga0",
                              "inet4_address": ["[IP]/30"], "inet6_address": ["fdfe:dcba:9876::1/126"],
@@ -1306,6 +1314,44 @@ print('cover -> {dom}')
             print((r.stdout or r.stderr).strip()[:200])
             return
         print("usage: doroga strategy stls fingerprint <fp>|cover <domain>"); return
+
+    # ---------- port (local listen ports) ----------
+    if proto == 'port':
+        lp_path = os.path.join(APP, 'local_ports.json')
+        ports = {"mixed": 20808, "awg": 18394, "stls": 18395}
+        if os.path.exists(lp_path): ports.update(json.load(open(lp_path)))
+        if not param or param == 'list':
+            print("local listen ports (what your apps connect to):")
+            for k, v in ports.items(): print(f"  {k:8s} {v}")
+            print("change: doroga strategy port <mixed|awg|stls> <new_port>")
+            return
+        tr = param
+        if tr not in ('mixed', 'awg', 'stls'):
+            print("unknown transport:", tr, "| known: mixed awg stls"); sys.exit(1)
+        if not vals: print("usage: doroga strategy port %s <new_port>" % tr); sys.exit(1)
+        try: new = int(vals[0])
+        except ValueError: print("port must be a number"); sys.exit(1)
+        if not (1024 <= new <= 65535): print("port out of range 1024-65535"); sys.exit(1)
+        r = sh(['ss', '-tln'], 10)
+        taken = [l.split()[3].rsplit(':', 1)[-1] for l in r.stdout.splitlines() if 'LISTEN' in l]
+        if str(new) in taken and str(new) != str(ports.get(tr)):
+            print(f"port {new} already in use:"); sys.exit(1)
+        ports[tr] = new
+        json.dump(ports, open(lp_path, 'w'), indent=1); os.chmod(lp_path, 0o600)
+        if tr in ('awg', 'stls'):
+            eng = 'awg-engine.json' if tr == 'awg' else 'stls-engine.json'
+            ep = os.path.join(APP, eng)
+            if os.path.exists(ep):
+                c = json.load(open(ep))
+                c['inbounds'][0]['listen_port'] = new
+                json.dump(c, open(ep, 'w'), indent=1); os.chmod(ep, 0o600)
+            unit = 'doroga-awg.service' if tr == 'awg' else 'doroga-stls.service'
+            sh(['systemctl', '--user', 'restart', unit], 15)
+            st = sh(['systemctl', '--user', 'is-active', unit], 5)
+            print(f"engine {eng} listen_port -> {new} | {unit}: {st.stdout.strip()}")
+        print(f"{tr} local port -> {new} | rebuilding (never-interrupt guard applies)")
+        cmd_build(force=True)
+        return
 
     # ---------- mux ----------
     if proto == 'mux':

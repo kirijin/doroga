@@ -92,6 +92,16 @@ doroga strategy mux on                          # REALITY multiplexing (off by d
 Each command writes the right file, rebuilds, and applies through the
 never-interrupt guard.
 
+## Local ports
+
+```console
+doroga strategy port list              # what your apps connect to
+doroga strategy port awg 2040          # move any transport's local port
+doroga strategy port mixed 8080        # main socks, AWG engine, ShadowTLS engine
+```
+Dependent references (tier members pointing at engine socks) re-wire
+automatically; port collisions are rejected.
+
 ## Custom subscriptions
 
 ```console
