@@ -139,3 +139,41 @@ own units: `doroga-awg`, `doroga-stls`.
 `~/notes/rostelecom-dpi-research.md` documents the observed DPI behavior
 (which ports get dropped, which get MITM'd, which survived) and the
 countermeasure ranking that shaped this design.
+
+<details>
+<summary><strong>Credits &amp; lineage</strong> — what doroga borrows, adapts and builds on</summary>
+
+**Cores**
+
+The main core is upstream [sing-box](https://github.com/SagerNet/sing-box); the
+shipped binary is built from the [amnezia-vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box)
+fork for AmneziaWG support. Packet-level DPI evasion is
+[bol-van/zapret](https://github.com/bol-van/zapret) (`nfqws`, built from
+source).
+
+**Protocols**
+
+AmneziaWG obfuscation comes from [AmneziaVPN/AmneziaWG](https://github.com/AmneziaVPN/AmneziaWG),
+ShadowTLS v3 from [ihciah/shadow-tls](https://github.com/ihciah/shadow-tls),
+REALITY from [XTLS/REALITY](https://github.com/XTLS/REALITY).
+
+**Data**
+
+Free-tier nodes come from [EEvanescence/4Diana](https://github.com/EEvanescence/4Diana);
+block lists from [hagezi/dns-blocklists](https://github.com/hagezi/dns-blocklists),
+[runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat)
+and the sing-box rule-set conversions by [razaxq](https://github.com/razaxq/dns-blocklists-sing-box).
+
+**Research**
+
+The TSPU/DPI state-tracking that shapes strategy defaults comes from
+[DanielLavrushin/tspu-docs](https://github.com/DanielLavrushin/tspu-docs),
+[MarkSinD/freeze-check](https://github.com/MarkSinD/freeze-check) and
+[net4people/bbs](https://github.com/net4people/bbs).
+
+**Built with**
+
+Built and maintained with [Hermes Agent](https://github.com/NousResearch/hermes-agent)
+under human direction.
+
+</details>
