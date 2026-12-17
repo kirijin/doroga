@@ -33,8 +33,7 @@ else
     else
         echo "  FAIL: no nfqws binary at $APP/bin/nfqws (stage it first)"; FAILS=$((FAILS+1))
     fi
-    sed "s/__VPS_IP__/$VPS_IP/g" "$APP/zapret-ipset" > /var/lib/zapret/ipset
-    sed "s/__VPS_IP__/$VPS_IP/g" "$APP/zapret.service" > /etc/systemd/system/zapret.service 2>/dev/null || true
+    cp "$APP/zapret.service" /etc/systemd/system/zapret.service 2>/dev/null || true
 fi
 
 # --- 2b. runtime libs for nfqws (Fedora-native, no package install) ---
