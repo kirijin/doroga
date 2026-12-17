@@ -18,19 +18,29 @@ on top, numbered actions below (switch, deep test, strategy, engines, logs).
 
 ## Quick start
 
-All root matters: file capabilities, the nfqws binary, runtime libraries,
-the zapret service: happen in a **single sudo prompt**:
+Default install is **sing-box + XHTTP (xray)**. AmneziaWG and zapret are
+**on-demand only** — installed explicitly, never by default.
+
+The only root matter in the default path is TUN file capabilities, one
+sudo prompt:
 
 ```console
 sudo bash ~/.doroga/root-setup.sh
 ```
 
-After that, everything runs as your user:
+Everything else runs as your user:
 
 ```console
-doroga start          # core + AWG engine + XHTTP engine
+doroga start          # core + XHTTP engine
 doroga switch sb      # pick a tier: sb, awg, 4diana, us, de
 doroga status         # selector, tier health, engines
+```
+
+On-demand extras (never auto-installed):
+
+```console
+DOROGA_AWG=1 bash install.sh     # stage the AWG engine unit
+sudo bash ~/.doroga/root-setup.sh --zapret   # zapret nfqws + NFQUEUE (strictly manual)
 ```
 
 > [!IMPORTANT]
@@ -57,13 +67,14 @@ every sing-box-protocol node imported from your custom subscriptions),
 `doroga-awg` (AmneziaWG engine),
 `auto-diana` and country pools from public subscriptions. Adding a
 subscription with `doroga sub add` auto-classifies its nodes into the
-matching transport tier. zapret is a packet-layer under everything, not a
-selectable tier.
+matching transport tier. zapret (when manually installed) is a packet-layer
+under everything, not a selectable tier.
 
 ## The side-kick engines
 
-Three protocols that sing-box 1.14 can't host as urltest members run as their
-own processes, each exposing a local SOCKS port the main core references:
+Transports that sing-box 1.14 can't host as urltest members run as their
+own processes (xray ships by default; the AWG engine is on-demand), each
+exposing a local SOCKS port the main core references:
 
 | Engine | Port | Transport |
 |---|---|---|
@@ -113,13 +124,27 @@ doroga sub list                 # share-link lists, or base64; converts to
 doroga sub remove <name>        # sing-box and builds an auto-<name> tier
 ```
 
-## zapret integration
+## zapret integration (strictly manual)
 
-`nfqws` (bol-van zapret v72.13, built from source) runs as a system service,
-steering packets for the VPS IP through an NFQUEUE: fake packets poison the
-DPI's inspection, `disorder2` defeats reassembly, `autottl` adapts to your
-hop distance. It covers **both** TCP (the REALITY handshake) and UDP (the
-AWG handshake): transparent to every application.
+zapret is **never installed by default**: the packet-level desync is
+on-demand only. To enable it:
+
+```console
+sudo bash ~/.doroga/root-setup.sh --zapret
+```
+
+`nfqws` (bol-van zapret v72.13, built from source) then runs as a system
+service, steering packets for the VPS IPs through an NFQUEUE: fake packets
+poison the DPI's inspection, `disorder2` defeats reassembly, `autottl`
+adapts to your hop distance. It covers **both** TCP (the REALITY handshake)
+and UDP (the AWG handshake): transparent to every application.
+
+> [!WARNING]
+> zapret is a system-wide packet filter: while it is active it also affects
+> **other VPN clients on the same machine** (their tunnels to the VPS IPs
+> get desynced too). That is why it is manual, not default: run it only on
+> machines dedicated to doroga, or stop it (`sudo systemctl stop zapret`)
+> before testing another client.
 
 > [!TIP]
 > `doroga strategy zapret list` shows the active desync strategy and the
@@ -142,9 +167,9 @@ Each exposes a local SOCKS port (v4, IP-only) that the main core references
 as a plain socks member -- the bridge that lets sing-box route traffic
 through protocols it doesn't natively understand.
 
-**zapret** (nfqws, system-level) handles everything that is *packet-level*:
-fake packets, desync, fragmentation. Transparent to every app and every
-transport -- it operates underneath the entire stack.
+**zapret** (nfqws, system-level, **optional/manual**) handles everything
+that is *packet-level*: fake packets, desync, fragmentation. Transparent
+to every app and every transport -- it operates underneath the entire stack.
 
 ```
 app -> sing-box core (TUN/socks) -> tier selector -> transport
@@ -152,7 +177,7 @@ app -> sing-box core (TUN/socks) -> tier selector -> transport
                                                      |-- xray engine: XHTTP, ML-KEM (socks)
                                                      |-- AWG engine: AmneziaWG (socks)
                                                      \-- direct (RU, unlisted)
-zapret (nfqws) sits at the packet layer for all of the above
+zapret (nfqws, optional) sits at the packet layer for all of the above
 ```
 
 ## Design decisions
@@ -167,10 +192,10 @@ zapret (nfqws) sits at the packet layer for all of the above
 ## Requirements
 
 Linux with a standard kernel (NFQUEUE, virtio), systemd user session,
-python3. The core binaries: sing-box (amnezia-box fork, AWG-capable) and
-nfqws, both built from source in containers: no host build toolchain
-needed. Runs on any Linux where you have a user account; the root matters
-are one prompt away.
+python3. The core binary: sing-box (amnezia-box fork, AWG-capable), built from
+source in a container: no host build toolchain needed. The xray engine
+ships as a release asset. Runs on any Linux where you have a user account;
+the only root matter in the default path is one sudo prompt for TUN caps.
 
 ## Troubleshooting
 

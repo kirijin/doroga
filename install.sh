@@ -1,9 +1,12 @@
 #!/bin/sh
 # doroga installer — curl -fsSL doroga.cache-node.online | sh
+# Default: sing-box core + xray XHTTP engine. AWG and zapret are
+# on-demand only: DOROGA_AWG=1 to also stage the AWG engine unit;
+# zapret requires the explicit manual step `sudo bash root-setup.sh --zapret`.
 set -eu
 
 APP="$HOME/.doroga"
-REPO="${DOROGA_REPO:-https://github.com/kirijin/doroga}"
+REPO="${DOROGA_REPO:-https://github.com/[NAME]/doroga}"
 TAG="${DOROGA_TAG:-latest}"
 
 say() { printf '%s\n' "$*"; }
@@ -56,9 +59,22 @@ if [ ! -f "$APP/aeza_identity.json" ]; then
 fi
 chmod 600 "$APP"/aeza_identity.json 2>/dev/null || true
 
+# --- engine units: xray always, AWG on demand (DOROGA_AWG=1) ---
+cat > "$HOME/.config/systemd/user/doroga-xhttp.service" <<UNIT
+[Unit]
+Description=doroga XHTTP engine (xray, socks 18396)
 
-# --- systemd user units for the engines ---
-cat > "$HOME/.config/systemd/user/doroga-awg.service" <<UNIT
+[Service]
+ExecStart=$APP/bin/xray run -c $APP/xray-engine.json
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+UNIT
+
+if [ "${DOROGA_AWG:-0}" = "1" ] || [ "${DOROGA_AWG:-0}" = "yes" ]; then
+    cat > "$HOME/.config/systemd/user/doroga-awg.service" <<UNIT
 [Unit]
 Description=doroga AWG engine (fork sing-box, socks 18394)
 
@@ -70,13 +86,21 @@ RestartSec=3
 [Install]
 WantedBy=default.target
 UNIT
+    say "AWG engine unit: staged (DOROGA_AWG=1)"
+else
+    say "AWG engine: skipped (on-demand; re-run with DOROGA_AWG=1 to stage it)"
+fi
 systemctl --user daemon-reload
 
 say ""
 say "== deployed =="
 say "next steps:"
-say "  1. sudo bash $APP/root-setup.sh     # one sudo prompt: caps, nfqws, libs, zapret"
-say "  2. doroga build                     # fetch core binary + build config"
-say "  3. doroga start && doroga status    # up and healthy"
+say "  1. sudo bash $APP/root-setup.sh              # one sudo prompt: TUN caps (core)"
+say "  2. doroga build                              # fetch core binary + build config"
+say "  3. doroga start && doroga status             # up and healthy"
+say ""
+say "on-demand extras (not installed by default):"
+say "  - AWG:   re-run installer with DOROGA_AWG=1, then provision awg-engine.json"
+say "  - zapret: sudo bash $APP/root-setup.sh --zapret   (strictly manual, DPI-only)"
 say ""
 say "the binary is fetched on first build; see the README for the tiers and the strategy menu."

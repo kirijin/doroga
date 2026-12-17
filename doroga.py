@@ -540,7 +540,7 @@ def cmd_build(force=False):
         srv = json.load(open(os.path.join(APP, 'aeza_params.json')))
         uuid = json.load(open(os.path.join(APP, 'aeza_identity.json')))['uuid']
         _sp = json.load(open(os.path.join(APP, 'aeza_params.json')))
-        aeza = {"type": "vless", "tag": "aeza-reality", "server": "VPS_IP",
+        aeza = {"type": "vless", "tag": "aeza-reality", "server": VPS_IP,
                 "server_port": _sp.get('port', 8443), "uuid": uuid, "flow": "xtls-rprx-vision",
                 "tls": {"enabled": True, "server_name": _sp.get('sni', 'www.nvidia.com'),
                          "utls": {"enabled": True, "fingerprint": _sp.get('fingerprint', 'firefox')},
@@ -694,7 +694,7 @@ def cmd_build(force=False):
         inbounds.insert(0, {"type": "tun", "tag": "tun-in", "interface_name": "doroga0",
                              "inet4_address": ["[IP]/30"], "inet6_address": ["fdfe:dcba:9876::1/126"],
                              "auto_route": True, "strict_route": False, "stack": "mixed",
-                             "route_exclude_address": ["VPS_IP/32"]})
+                             "route_exclude_address": [f"{VPS_IP}/32"]})
     # ---------- media giants: dead-blocked from RU direct — always the tunnel + the unpoisoned DoH ----------
     media_tunnel = ["youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "googlevideo.com",
                      "t.me", "telegram.org", "telegram.me", "cdn-telegram.org", "telesco.pe",
