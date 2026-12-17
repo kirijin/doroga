@@ -34,7 +34,7 @@ sudo bash ~/.doroga/root-setup.sh
 Everything else runs as your user:
 
 ```console
-doroga start          # core + XHTTP engine
+doroga start          # core + engines (AWG if provisioned, XHTTP)
 doroga switch sb      # pick a tier: sb, awg, 4diana, us, de
 doroga status         # selector, tier health, engines
 ```
@@ -49,6 +49,28 @@ sudo bash ~/.doroga/root-setup.sh --zapret   # zapret nfqws + NFQUEUE (strictly 
 > [!IMPORTANT]
 > `doroga stop` leaves the machine **unprotected**: traffic goes direct with
 > your real IP.
+
+## Command surface
+
+```console
+doroga status                # selector, tier health, exit IP
+doroga switch sb             # tiers: sb, awg, 4diana, us, de, se, auto-<sub>
+doroga test deep             # real-traffic matrix through every tier
+doroga build force           # regenerate config (subs, rules, tiers)
+doroga update                # rule-sets; auto-updates the core when possible
+doroga start | stop | restart
+doroga tun on | off | status
+doroga strategy <proto> <param>   # zapret presets, reality sni/fp, awg junk/padding,
+                                   # port map, mux on/off — same options as the menu
+doroga sub add <url> [name]  # auto-detect format, convert, import
+doroga zapret status|install|on|off
+doroga awg status|install|on|off
+doroga log [N] | check | watchdog | install | uninstall [--purge]
+```
+
+Anything the CLI can do, the interactive menu can do: option 4 covers
+strategy plus the zapret and AWG lifecycles; subscriptions live under
+option 11; uninstall is option 12 with a typed confirmation.
 
 ## How it routes
 
@@ -79,10 +101,9 @@ Transports that sing-box 1.14 can't host as urltest members run as their
 own processes (xray ships by default; the AWG engine is on-demand), each
 exposing a local SOCKS port the main core references:
 
-| Engine | Port | Transport |
-|---|---|---|
-| `doroga-awg.service` | `127.0.0.1:18394` | AmneziaWG → VPS UDP 51820 |
-| `doroga-xhttp.service` | `127.0.0.1:18396` | XHTTP (xray) → VPS 8443 |
+Engine                 Port              Transport
+doroga-awg.service     127.0.0.1:18394   AmneziaWG → VPS UDP 51820
+doroga-xhttp.service   127.0.0.1:18396   XHTTP (xray) → VPS 8443
 
 The engines carry **IP-only destinations**: the main core resolves every
 hostname through Quad9 DoH first, because the amnezia-box fork's internal

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """doroga — headless VPN: single-entry lifecycle CLI.
 
 All work files live in the app dir (~/.doroga). Units in
@@ -8,22 +7,28 @@ requirement — the only files outside the app dir).
 Subcommands:
   run                     exec the sing-box core (used by doroga.service)
   status                  selector state, tier health, exit IP
-  switch NAME             sb|awg|4diana|us|de|se
-  test                    probe current tier exit
+  switch NAME             sb|awg|4diana|us|de|se (+ custom auto-<name>)
+  test [deep]             probe exit IP, or every tier (deep)
   log [N]                 journal tail
   check                   validate the config with the bundled core
   watchdog                one watchdog tick (used by doroga-watchdog.timer)
-  build                   regenerate config from subs (used by doroga-build.timer)
+  build [force]           regenerate config from subs (used by doroga-build.timer)
   update                  refresh rule-sets + auto-update the core (6h timer)
-  tun on|off              enable/disable the TUN inbound (needs the file caps)
+  tun on|off|status       enable/disable the TUN inbound (needs file caps)
+  start | stop | restart  lifecycle for core + engines
   install                 wire units + timers from an existing app dir
-  uninstall [--purge]     stop, disable, remove units; --purge also removes
+  uninstall [--purge]     stop, disable, remove units; --purge removes
                           the app dir (backed up first)
+  strategy <proto> <param>  per-protocol tuning (zapret/reality/awg/port/mux)
+  sub add|list|remove     custom subscription registry
+  zapret status|install|on|off   lifecycles the (manual-only) desync service
+  awg status|install|on|off      lifecycles the (on-demand) AWG engine
 """
-import base64, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
+import base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from urllib.parse import unquote, parse_qs, urlparse
 
 APP = os.path.expanduser('~/.doroga')
 CONF = os.path.join(APP, 'config.json')
@@ -37,9 +42,7 @@ STAGED_BIN = os.path.join(APP, 'bin', 'sing-box.staged')
 CLI_LINK = os.path.expanduser('~/.local/bin/doroga')
 UNIT_DIR = os.path.expanduser('~/.config/systemd/user')
 BASE = 'http://127.0.0.1:9097'
-SOCKS = 'socks5h://127.0.0.1:20808'
 ORDER = ['doroga-sb', 'doroga-awg', 'auto-diana', 'auto-us', 'auto-de']
-TIERS_EXTRA = {'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}
 DIANA_URL = "https://raw.githubusercontent.com/EEvanescence/4Diana/main/Singbox.json"
 
 
@@ -269,11 +272,12 @@ def cmd_status():
     ip = probe(6)
     print("exit ip:", ip if ip else "PROBE FAILED (tunnel dead or DPI window)")
 
+SWITCH_ALIASES = {'sb': 'doroga-sb', 'awg': 'doroga-awg',
+                   '4diana': 'auto-diana', 'us': 'auto-us',
+                   'de': 'auto-de', 'se': 'auto-se'}
+
 def cmd_switch(arg):
-    tier = arg if arg.startswith('auto-') else {k: v for k, v in
-        {'sb': 'doroga-sb', 'awg': 'doroga-awg',
-         '4diana': 'auto-diana',
-         'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}.items()}.get(arg)
+    tier = arg if arg.startswith('auto-') else SWITCH_ALIASES.get(arg)
     if not tier:
         print("unknown tier:", arg); sys.exit(1)
     api('/proxies/sel', 'PUT', {"name": tier})
@@ -290,7 +294,6 @@ def cmd_test(arg=''):
 
 def _test_deep():
     """Force the selector through every tier, send real traffic, print verdicts."""
-    import urllib.request, urllib.parse, time as _t
     cfg = load_cfg()
     tok = cfg['experimental']['clash_api']['secret']
     H = {'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json'}
@@ -310,7 +313,7 @@ def _test_deep():
     for tier in tiers:
         try:
             api('/proxies/' + urllib.parse.quote('sel'), 'PUT', {'name': tier})
-            _t.sleep(1.5)
+            time.sleep(1.5)
             r = subprocess.run(['curl', '-s', '--socks5-hostname', '127.0.0.1:20808', '--max-time', '10',
                                  '-o', '/dev/null', '-w', '%{http_code}|%{time_total}',
                                  'https://www.youtube.com/generate_204'], capture_output=True, text=True, timeout=14)
@@ -406,7 +409,6 @@ def clash_to_singbox(p, prefix):
     return None
 
 def uri_to_singbox(uri, prefix):
-    from urllib.parse import urlparse, parse_qs, unquote
     try:
         u = urlparse(uri)
         t = u.scheme
@@ -437,16 +439,14 @@ def uri_to_singbox(uri, prefix):
             # ss://method:pass@host:port#name  (userinfo may be base64)
             userinfo = unquote(u.username or '')
             if ':' not in userinfo:
-                import base64 as b64
-                try: userinfo = b64.b64decode(userinfo + '===').decode('utf-8', 'ignore')
+                try: userinfo = base64.b64decode(userinfo + '===').decode('utf-8', 'ignore')
                 except Exception: pass
             method, _, pwd = userinfo.partition(':')
             return {"type": "shadowsocks", "tag": name, "server": u.hostname,
                      "server_port": port, "method": method, "password": pwd}
         if t == 'vmess':
-            import base64 as b64
             payload = uri.split('://', 1)[1].split('#')[0]
-            v = json.loads(b64.b64decode(payload + '===').decode('utf-8', 'ignore'))
+            v = json.loads(base64.b64decode(payload + '===').decode('utf-8', 'ignore'))
             o = {"type": "vmess", "tag": name, "server": v.get('add'), "server_port": int(v.get('port', 443)),
                   "uuid": v.get('id'), "security": v.get('scy', 'auto')}
             if str(v.get('tls', '')) in ('tls', True, 'true'):
@@ -458,7 +458,6 @@ def uri_to_singbox(uri, prefix):
 
 def detect_and_convert(body, prefix):
     """Sniff subscription format -> list of sing-box outbounds + format name."""
-    import base64 as b64
     s = body.decode('utf-8', 'ignore').strip()
     if not s:
         return [], 'empty'
@@ -480,7 +479,7 @@ def detect_and_convert(body, prefix):
                             for l in s.splitlines() if l.strip().startswith(schemes)) if u]
         return res, 'uri'
     try:
-        dec = b64.b64decode(s + '===').decode('utf-8', 'ignore')
+        dec = base64.b64decode(s + '===').decode('utf-8', 'ignore')
         if '://' in dec:
             res, fmt = detect_and_convert(dec.encode(), prefix)
             return res, fmt + '+b64'
@@ -534,21 +533,23 @@ def cmd_sub(args):
 def cmd_build(force=False):
     _lp = _local_ports()
     """force=True applies immediately even with a working connection (explicit user action)."""
-    # ---------- aeza: prefer the sub URL, fall back to static identity ----------
-    aeza = None
-    if True:
-        srv = json.load(open(os.path.join(APP, 'aeza_params.json')))
+    # ---------- aeza REALITY node (static identity from aeza_params.json) ----------
+    aeza, _sp = None, {}
+    aeza_params_p = os.path.join(APP, 'aeza_params.json')
+    if os.path.exists(aeza_params_p):
+        _sp = json.load(open(aeza_params_p))
         uuid = json.load(open(os.path.join(APP, 'aeza_identity.json')))['uuid']
-        _sp = json.load(open(os.path.join(APP, 'aeza_params.json')))
         aeza = {"type": "vless", "tag": "aeza-reality", "server": VPS_IP,
                 "server_port": _sp.get('port', 8443), "uuid": uuid, "flow": "xtls-rprx-vision",
                 "tls": {"enabled": True, "server_name": _sp.get('sni', 'www.nvidia.com'),
                          "utls": {"enabled": True, "fingerprint": _sp.get('fingerprint', 'firefox')},
-                         "reality": {"enabled": True, "public_key": srv['pub'],
-                                      "short_id": srv['sids'][0]}}}
+                         "reality": {"enabled": True, "public_key": _sp['pub'],
+                                      "short_id": _sp['sids'][0]}}}
         if _sp.get('mux'):
             aeza["multiplex"] = {"enabled": True, "protocol": "h2mux", "max_connections": 4,
                                   "padding": True}
+    else:
+        print("WARN: no aeza_params.json - aeza-reality tier skipped")
 
     custom_subs_nodes = []
     _cs_reg = []
@@ -904,7 +905,6 @@ def cmd_update():
     if cur == tagv:
         print("core: up to date")
     else:
-        import tempfile
         tmp = tempfile.mkdtemp()
         tgz = os.path.join(tmp, 'sb.tar.gz')
         url = f"https://github.com/SagerNet/sing-box/releases/download/{tag}/sing-box-{tagv}-linux-amd64.tar.gz"
@@ -1095,19 +1095,19 @@ def cmd_tun(arg):
 
 
 def cmd_stop():
-    """Stop the doroga core and the AWG engine. Explicit user action only."""
-    units = ['doroga.service', 'doroga-awg.service']
+    """Stop the doroga core and both engines. Explicit user action only."""
+    units = ['doroga.service', 'doroga-awg.service', 'doroga-xhttp.service']
     for u in units:
         sh(['systemctl', '--user', 'stop', u], 15)
     for u in units:
         st = sh(['systemctl', '--user', 'is-active', u], 5)
-        print(f"  {u.replace('doroga', 'doroga').replace('.service', '')}: {st.stdout.strip() or 'inactive'}")
+        print(f"  {u.replace('.service', '')}: {st.stdout.strip() or 'inactive'}")
     print("unprotected: traffic now goes direct (your exit IP = the home IP)")
     print("start back:  doroga start")
 
 
 def cmd_start():
-    """Start the doroga core and the AWG engine."""
+    """Start the doroga core and both engines (AWG, XHTTP)."""
     sh(['systemctl', '--user', 'daemon-reload'], 10)
     sh(['systemctl', '--user', 'start', 'doroga.service'], 15)
     for engine, unit in (('awg-engine.json', 'doroga-awg.service'), ('xray-engine.json', 'doroga-xhttp.service')):
@@ -1115,7 +1115,8 @@ def cmd_start():
             sh(['systemctl', '--user', 'start', unit], 15)
     st1 = sh(['systemctl', '--user', 'is-active', 'doroga.service'], 5)
     st2 = sh(['systemctl', '--user', 'is-active', 'doroga-awg.service'], 5)
-    print("doroga core:", st1.stdout.strip(), "| awg engine:", st2.stdout.strip())
+    st3 = sh(['systemctl', '--user', 'is-active', 'doroga-xhttp.service'], 5)
+    print("doroga core:", st1.stdout.strip(), "| awg:", st2.stdout.strip(), "| xhttp:", st3.stdout.strip())
     cmd_status()
 
 
@@ -1155,18 +1156,20 @@ def cmd_strategy(args):
             preset = vals[0] if vals else ''
             if preset not in presets:
                 print("unknown preset:", preset, "| known:", ' '.join(presets)); sys.exit(1)
-            svc = os.path.expanduser('~/.doroga/zapret.service')
+            svc = '/etc/systemd/system/zapret.service'
+            if not os.path.exists(svc):
+                print("zapret is not installed (root-setup.sh --zapret) - nothing to switch"); sys.exit(1)
             txt = open(svc).read()
             txt2 = _re.sub(r'(--dpi-desync=)(\S+)', lambda m: m.group(1) + presets[preset], txt, count=1)
             # rewrite the whole strategy args on the ExecStart line
             exec_line = _re.search(r'^ExecStart=(.*)$', txt2, _re.M)
             if exec_line:
-                base = 'ExecStart=/usr/local/bin/nfqws --qnum=200 '
-                newargs = presets[preset] + ' --ipset=/var/lib/zapret/ipset'
+                base = 'ExecStart=/usr/local/bin/doroga-nfqws --qnum=200 '
+                newargs = presets[preset] + ' --ipset=/usr/local/bin/doroga-ipset'
                 txt2 = _re.sub(r'^ExecStart=.*$', base + newargs, txt2, count=1, flags=_re.M)
             open(svc, 'w').write(txt2)
             print(f"preset '{preset}' written to {svc}")
-            print("apply with:  sudo systemctl daemon-reload && sudo systemctl restart zapret")
+            print("applied to the active unit; restart with: sudo systemctl restart zapret")
             return
         print("usage: doroga strategy zapret list|set <preset>"); return
 
@@ -1465,17 +1468,12 @@ def cmd_menu():
         elif ch == '':
             continue  # documented default: refresh status
         else:
-            print(" 1-13 or q only")
+            print(" 1-12 or q only")
             input('\nenter to continue... ')
 
 def api_proxy(tag):
     """GET a proxy object from the clash API (menu helper)."""
-    import urllib.request, urllib.parse
-    cfg = load_cfg()
-    tok = cfg['experimental']['clash_api']['secret']
-    rq = urllib.request.Request('http://127.0.0.1:9097/proxies/' + urllib.parse.quote(tag),
-                                 headers={'Authorization': 'Bearer ' + tok})
-    return json.loads(urllib.request.urlopen(rq, timeout=8).read().decode())
+    return api('/proxies/' + urllib.parse.quote(tag))
 
 
 def main():
