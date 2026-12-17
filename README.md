@@ -12,6 +12,9 @@ strategy menu, not in config files.
 
 ## Interactive menu
 
+See **CHANGELOG.md** for the version history.
+
+
 Run **`doroga`** with no arguments for a full-screen menu — live tier health
 on top, numbered actions below (switch, deep test, strategy, engines, logs).
 `q` quits, empty input refreshes the status, every option is wired.

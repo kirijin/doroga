@@ -515,7 +515,7 @@ def cmd_sub(args):
         print(f"detected: {fmt} | {len(outbs)} outbounds -> tier auto-{name}")
         reg = [s for s in reg if s['name'] != name]
         reg.append({"name": name, "url": url, "format": fmt, "count": len(outbs)})
-        json.dump(reg, open(reg_path, 'w'), indent=1)
+        _atomic_write(reg_path, json.dumps(reg, indent=1))
         os.chmod(reg_path, 0o600)
         print("saved. rebuilding (never-interrupt guard applies)...")
         cmd_build(force=True)
@@ -525,7 +525,7 @@ def cmd_sub(args):
         before = len(reg)
         reg = [s for s in reg if s['name'] != name]
         if len(reg) == before: print("not found:", name); return
-        json.dump(reg, open(reg_path, 'w'), indent=1); os.chmod(reg_path, 0o600)
+        _atomic_write(reg_path, json.dumps(reg, indent=1))
         print("removed", name, "| rebuilding...")
         cmd_build(force=True)
         return
@@ -666,7 +666,7 @@ def cmd_build(force=False):
         fp = os.path.join(rdir, fname + '.srs')
         if not os.path.exists(fp) and fname in REMOTE_RULE_SETS:
             try:
-                data = urllib.request.urlopen(urllib.request.Request(REMOTE_RULE_SETS[fname], headers=UA), timeout=90).read()
+                data = urllib.request.urlopen(urllib.request.Request(REMOTE_RULE_SETS[fname], headers=UA), timeout=90).read(10 * 1024 * 1024)  # 10MB cap
                 open(fp, 'wb').write(data)
                 print("rule-set fetched:", fname)
             except Exception as e:
@@ -754,14 +754,14 @@ def cmd_build(force=False):
         print("config unchanged; no restart")
     elif working() and not force:
         if not os.path.exists(PENDING):
-            json.dump({"reason": "build"}, open(PENDING, 'w'))
+            _atomic_write(PENDING, json.dumps({"reason": "build"}))
         print("connection alive: config change DEFERRED (applies on next dead window)")
     else:
         if os.path.exists(STAGED_BIN):
             shutil.copy2(BIN, BIN + '.bak')
             os.replace(STAGED_BIN, BIN)
             os.chmod(BIN, 0o755)
-        open(LAST_HASH, 'w').write(h)
+        _atomic_write(LAST_HASH, h)
         if os.path.exists(PENDING):
             os.remove(PENDING)
         subprocess.run(['systemctl', '--user', 'try-restart', 'doroga.service'])
@@ -769,17 +769,28 @@ def cmd_build(force=False):
 
 # ---------------- watchdog ----------------
 
+
+def _atomic_write(path, payload):
+    """Write payload atomically: tmp + os.replace, 0600."""
+    tmp = path + '.staged'
+    with open(tmp, 'w') as f:
+        f.write(payload)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
 def cmd_watchdog():
     state = {'tier': 'doroga-sb', 'ticks': 0}
     if os.path.exists(WSTATE):
         try: state.update(json.load(open(WSTATE)))
-        except Exception: pass
+        except Exception:
+            state = {'tier': 'doroga-sb', 'ticks': 0}
+            notify("watchdog state corrupt — reset to defaults")
     state['ticks'] += 1
     try:
         sel = api('/proxies/sel').get('now', 'doroga-sb')
     except Exception:
         print("watchdog: core API unreachable (doroga core down?) - skipping cycle")
-        json.dump(state, open(WSTATE, 'w'))
+        _atomic_write(WSTATE, json.dumps(state))
         return
     cur = sel if sel in ORDER else 'doroga-sb'
     ip = probe()
@@ -800,7 +811,7 @@ def cmd_watchdog():
         ip = probe()
         if ip:
             print(f"recovered after deferred apply (exit {ip})")
-            json.dump(state, open(WSTATE, 'w'))
+            _atomic_write(WSTATE, json.dumps(state))
             return
         idx = ORDER.index(cur) if cur in ORDER else 0
         escalated = False
@@ -817,7 +828,7 @@ def cmd_watchdog():
         if not escalated:
             notify("all doroga paths dead — running direct (unprotected)")
             print("ALL TIERS DEAD — direct internet only; service left up for auto-recovery")
-    json.dump(state, open(WSTATE, 'w'))
+    _atomic_write(WSTATE, json.dumps(state))
 
 # ---------------- update ----------------
 
@@ -826,7 +837,7 @@ def sha(b): return hashlib.sha256(b).hexdigest()
 def cmd_update():
     changed = False
     try:
-        data = urllib.request.urlopen(urllib.request.Request(RULE_ZIP, headers=UA), timeout=240).read()
+        data = urllib.request.urlopen(urllib.request.Request(RULE_ZIP, headers=UA), timeout=240).read(10 * 1024 * 1024)  # 10MB cap
         z = zipfile.ZipFile(io.BytesIO(data))
         for src, dst in ZIP_MAP.items():
             if src not in z.namelist():
@@ -873,7 +884,7 @@ def cmd_update():
             print("tunnel dead: doroga restarted for updated rule-sets")
         elif changed:
             if not os.path.exists(PENDING):
-                json.dump({"reason": "update"}, open(PENDING, 'w'))
+                _atomic_write(PENDING, json.dumps({"reason": "update"}))
             print("connection alive: restart DEFERRED (applies on next dead window)")
         return
     tag = None
@@ -915,7 +926,7 @@ def cmd_update():
             print("WARN: new binary invalid - keeping current")
         elif working():
             shutil.copy2(inner, STAGED_BIN)
-            json.dump({"reason": "update"}, open(PENDING, 'w'))
+            _atomic_write(PENDING, json.dumps({"reason": "update"}))
             print("connection alive: core update DEFERRED (staged; applies on next dead window)")
         else:
             r2 = sh([inner, 'check', '-c', CONF], 60)
@@ -936,7 +947,7 @@ def cmd_update():
     if changed:
         if working():
             if not os.path.exists(PENDING):
-                json.dump({"reason": "update"}, open(PENDING, 'w'))
+                _atomic_write(PENDING, json.dumps({"reason": "update"}))
             print("connection alive: restart DEFERRED (applies on next dead window)")
         else:
             subprocess.run(['systemctl', '--user', 'try-restart', 'doroga.service'])
@@ -1165,12 +1176,12 @@ def cmd_strategy(args):
         params = json.load(open(pj)) if os.path.exists(pj) else {}
         if param == 'sni':
             if not vals: print("usage: doroga strategy reality sni <domain>"); sys.exit(1)
-            params['sni'] = vals[0]; json.dump(params, open(pj, 'w'), indent=1)
+            params['sni'] = vals[0]; _atomic_write(pj, json.dumps(params, indent=1))
             print("REALITY SNI ->", vals[0], "| rebuilding (never-interrupt guard applies)")
             cmd_build(force=True); return
         if param == 'port':
             if not vals: print("usage: doroga strategy reality port <num>"); sys.exit(1)
-            params['port'] = int(vals[0]); json.dump(params, open(pj, 'w'), indent=1)
+            params['port'] = int(vals[0]); _atomic_write(pj, json.dumps(params, indent=1))
             print(f"REALITY client port -> {vals[0]} | rebuilding")
             print("NOTE: the VPS xray inbound must listen on the same port (x-ui panel -> inbound -> port).")
             print("      Client and server ports must match or the tier dies.")
@@ -1178,7 +1189,7 @@ def cmd_strategy(args):
         if param == 'fingerprint':
             fp = vals[0] if vals else 'chrome'
             if fp == 'none': fp = ''
-            params['fingerprint'] = fp; json.dump(params, open(pj, 'w'), indent=1)
+            params['fingerprint'] = fp; _atomic_write(pj, json.dumps(params, indent=1))
             print("REALITY uTLS fingerprint ->", fp or 'default', "| rebuilding")
             cmd_build(force=True); return
         print("usage: doroga strategy reality sni <domain>|fingerprint <fp>"); return
@@ -1255,7 +1266,7 @@ def cmd_strategy(args):
         pj = os.path.join(APP, 'aeza_params.json')
         params = json.load(open(pj)) if os.path.exists(pj) else {}
         params['mux'] = (want == 'on')
-        json.dump(params, open(pj, 'w'), indent=1)
+        _atomic_write(pj, json.dumps(params, indent=1))
         print("REALITY mux ->", want, "| rebuilding (never-interrupt guard applies)")
         cmd_build(force=True); return
 

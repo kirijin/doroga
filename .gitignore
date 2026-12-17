@@ -7,7 +7,6 @@ last_hash
 __pycache__/
 aeza_sub_token
 aeza_identity.json
-aeza_sub_url
 awg-client1.conf
 *.staged
 *.bak
@@ -20,7 +19,6 @@ tun_enabled
 libs/
 *.log
 hosts.json
-blanc_sub_url
 local_ports.json
 custom_subs.json
 xray-engine.json
