@@ -128,6 +128,36 @@ AWG handshake): transparent to every application.
 > five presets. Switching presets rewrites the service file and prints the
 > one-liner to apply it.
 
+## Architecture
+
+The hybrid is two specialists doing what each does best:
+
+**sing-box** (the core, one process) handles everything that is *routing*:
+transparent TUN, split-tunnel rules, DNS with per-domain strategy, rule-set
+enforcement (ads/scam/malware/gambling/fake-news blackholed), tier selection
+via urltest groups, and the Clash API that doroga's control plane talks to.
+
+**Side-kick engines** (one process per transport sing-box can't speak)
+handle everything that is *protocol*: xray for XHTTP and ML-KEM, the
+amnezia-box fork for AmneziaWG, the amnezia-box fork for ShadowTLS v3.
+Each exposes a local SOCKS port (v4, IP-only) that the main core references
+as a plain socks member -- the bridge that lets sing-box route traffic
+through protocols it doesn't natively understand.
+
+**zapret** (nfqws, system-level) handles everything that is *packet-level*:
+fake packets, desync, fragmentation. Transparent to every app and every
+transport -- it operates underneath the entire stack.
+
+```
+app -> sing-box core (TUN/socks) -> tier selector -> transport
+                                                     |-- sing-box: REALITY, ws, etc (native)
+                                                     |-- xray engine: XHTTP, ML-KEM (socks)
+                                                     |-- AWG engine: AmneziaWG (socks)
+                                                     |-- STLS engine: ShadowTLS (socks)
+                                                     \-- direct (RU, unlisted)
+zapret (nfqws) sits at the packet layer for all of the above
+```
+
 ## Design decisions
 
 - **IPv6 stays on.** Russian DPI enforces weaker on v6. That is an escape
