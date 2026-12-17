@@ -1,5 +1,28 @@
 # doroga changelog
 
+## v1.8.3 — failure-mode sweep (2026-12-17)
+
+- S1: config write-before-check fixed — sing-box check now runs on the
+  tmp file; a failed check leaves the live config untouched (+tmp cleaned)
+- S2: aeza_params.json missing no longer bricks the build: None outbounds
+  filtered, tier references aeza-reality only when the node exists,
+  bind_interface loop guards None (verified: build rc=0 + tier skipped)
+- S3: `doroga switch <unavailable-tier>` now reports cleanly instead of an
+  HTTP 400 traceback; api() tolerates 400
+- S4: strategy awg guards missing awg-client1.conf (was FileNotFoundError)
+- S5: zapret list/set both read the ACTIVE unit (/etc/systemd/system)
+  — list was showing the stale local template
+- S6: rules/ dir ensured in build + update (fresh installs got no rules)
+- S7: diana feed fetch guarded — dead network + no cache degrades to
+  "continue without it" instead of crashing the build
+- S8: fetch() caches chmod 0600 (were 0644 with sub data inside)
+- S11: import survives missing hosts.json (was sys.exit at import —
+  even `doroga uninstall` died)
+- S12: cmd_sub tolerates malformed custom_subs.json (warn + empty)
+- S18: menu submenus EOF-safe via _ask() (headless pipes no traceback)
+- C1: unit descriptions corrected (stls3/blanc-era leftovers in all 3
+  copies: template, units(), deployed)
+
 ## v1.8.0 — BMad audit (2026-12-17)
 
 - Q1: capped two remaining unbounded reads (rule-set fetch, rules zip) at 10MB

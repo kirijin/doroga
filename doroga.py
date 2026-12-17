@@ -63,7 +63,10 @@ def _hosts():
     sys.exit(1)
 
 
-VPS_IP = _hosts().get("vps", "")
+try:
+    VPS_IP = _hosts().get('vps', '')
+except SystemExit:
+    VPS_IP = ''  # import must survive a missing hosts.json (uninstall/help must still work)
 RULE_ZIP = "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/sing-box.zip"
 REMOTE_RULE_SETS = {
  'antizapret': 'https://github.com/savely-krasovsky/antizapret-sing-box/releases/latest/download/antizapret.srs',
@@ -100,7 +103,7 @@ def api(path, method='GET', body=None):
         raw = urllib.request.urlopen(r, timeout=6).read().decode()
         return json.loads(raw) if raw.strip() else {}
     except urllib.error.HTTPError as e:
-        if e.code in (404, 204):
+        if e.code in (400, 404, 204):
             return {}
         raise
 
@@ -279,7 +282,10 @@ SWITCH_ALIASES = {'sb': 'doroga-sb', 'awg': 'doroga-awg',
 def cmd_switch(arg):
     tier = arg if arg.startswith('auto-') else SWITCH_ALIASES.get(arg)
     if not tier:
-        print("unknown tier:", arg); sys.exit(1)
+        print("unknown tier:", arg, "| known:", ' '.join(sorted(SWITCH_ALIASES))); sys.exit(1)
+    sel = api('/proxies/sel')
+    if tier not in sel.get('all', []):
+        print("tier not available (no live nodes yet):", tier); sys.exit(1)
     api('/proxies/sel', 'PUT', {"name": tier})
     print("selector ->", tier)
     ip = probe(8)
@@ -354,6 +360,7 @@ def fetch(url, cache, timeout=60):
         data = resp.read(10 * 1024 * 1024)  # 10MB cap
         os.makedirs(os.path.dirname(cache), exist_ok=True)
         open(cache, 'wb').write(data)
+        os.chmod(cache, 0o600)
         return data
     except Exception as e:
         print(f"WARN: fetch failed ({e}); using cache {cache}")
@@ -490,7 +497,12 @@ def detect_and_convert(body, prefix):
 def cmd_sub(args):
     """doroga sub add <url> [name] | list | remove <name>"""
     reg_path = os.path.join(APP, 'custom_subs.json')
-    reg = json.load(open(reg_path)) if os.path.exists(reg_path) else []
+    reg = []
+    if os.path.exists(reg_path):
+        try:
+            reg = json.load(open(reg_path))
+        except Exception as e:
+            print(f"WARN: custom_subs.json malformed ({e}) — treating as empty")
     if not args or args[0] not in ('add', 'list', 'remove'):
         print(cmd_sub.__doc__); return
     if args[0] == 'list':
@@ -531,6 +543,7 @@ def cmd_sub(args):
 
 
 def cmd_build(force=False):
+    os.makedirs(RULES, exist_ok=True)
     _lp = _local_ports()
     """force=True applies immediately even with a working connection (explicit user action)."""
     # ---------- aeza REALITY node (static identity from aeza_params.json) ----------
@@ -569,8 +582,12 @@ def cmd_build(force=False):
     awg_socks_member = {"type": "socks", "tag": "aeza-awg", "server": "127.0.0.1",
                          "server_port": _lp["awg"], "version": "4",
                          "domain_resolver": "remote-doh"} if os.path.exists(awg_engine) else None
-    diana_raw = fetch(DIANA_URL, os.path.join(APP, 'cache_diana.json')).decode()
-    sub = json.loads(diana_raw)
+    try:
+        diana_raw = fetch(DIANA_URL, os.path.join(APP, 'cache_diana.json')).decode()
+        sub = json.loads(diana_raw)
+    except Exception as e:
+        print("WARN: diana feed unavailable (network + no cache):", str(e)[:70], "- continuing without it")
+        sub = {'outbounds': []}
     diana_cands = [o for o in sub.get('outbounds', [])
                    if o.get('type') == 'vless' and (o.get('tls') or {}).get('enabled') and not is_ru(o.get('tag', ''))]
     diana_cands.sort(key=lambda o: 0 if (o.get('tls') or {}).get('reality', {}).get('enabled') else 1)
@@ -727,8 +744,8 @@ def cmd_build(force=False):
         "final": dns_final},
       "inbounds": inbounds,
       "endpoints": [],
-      "outbounds": [aeza] + ([awg_socks_member] if awg_socks_member else []) + ([aeza_xhttp] if aeza_xhttp else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
-        {"type": "direct", "tag": "direct"}, {"type": "block", "tag": "blocked"}],
+      "outbounds": ([o for o in [aeza] if o] + ([awg_socks_member] if awg_socks_member else []) + ([aeza_xhttp] if aeza_xhttp else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
+        {"type": "direct", "tag": "direct"}, {"type": "block", "tag": "blocked"}]),
       "route": {"default_domain_resolver": "remote-doh",
         "rule_set": rule_set_defs,
         "rules": [{"action": "sniff"}, {"ip_is_private": True, "outbound": "direct"},
@@ -738,17 +755,17 @@ def cmd_build(force=False):
         "final": route_final},
     }
     for o in cfg['outbounds']:
-        if o.get('tag') == 'aeza-reality' and os.path.exists(os.path.join(APP, 'bind_interface')):
+        if o and o.get('tag') == 'aeza-reality' and os.path.exists(os.path.join(APP, 'bind_interface')):
             o['bind_interface'] = open(os.path.join(APP, 'bind_interface')).read().strip()
     tmp_conf = CONF + '.tmp'
     json.dump(cfg, open(tmp_conf, 'w'), indent=1)
     os.chmod(tmp_conf, 0o600)
-    os.replace(tmp_conf, CONF)
     check_bin = STAGED_BIN if os.path.exists(STAGED_BIN) else BIN
-    r = sh([check_bin, 'check', '-c', CONF], 30)
+    r = sh([check_bin, 'check', '-c', tmp_conf], 30)
     print("check rc:", r.returncode, f"(via {'staged fork' if check_bin == STAGED_BIN else 'current'} core)")
     if r.returncode != 0:
-        print(r.stderr[:400]); sys.exit(1)
+        print(r.stderr[:400]); os.remove(tmp_conf); sys.exit(1)
+    os.replace(tmp_conf, CONF)
     h = hashlib.sha256(open(CONF, 'rb').read()).hexdigest()
     prev = open(LAST_HASH).read().strip() if os.path.exists(LAST_HASH) else ''
     if h == prev:
@@ -836,6 +853,7 @@ def cmd_watchdog():
 def sha(b): return hashlib.sha256(b).hexdigest()
 
 def cmd_update():
+    os.makedirs(RULES, exist_ok=True)
     changed = False
     try:
         data = urllib.request.urlopen(urllib.request.Request(RULE_ZIP, headers=UA), timeout=240).read(10 * 1024 * 1024)  # 10MB cap
@@ -1144,8 +1162,8 @@ def cmd_strategy(args):
           'ttl':     '--dpi-desync=fake,disorder2 --dpi-desync-fooling=ttl --dpi-desync-ttl=3',
         }
         if param == 'list':
-            cur = ''
-            svc = os.path.expanduser('~/.doroga/zapret.service')
+            cur = 'not installed'
+            svc = '/etc/systemd/system/zapret.service'
             if os.path.exists(svc):
                 m = _re.search(r'--dpi-desync=(\S+)', open(svc).read())
                 cur = m.group(1) if m else '?'
@@ -1200,6 +1218,8 @@ def cmd_strategy(args):
     # ---------- awg ----------
     if proto == 'awg':
         conf = os.path.join(APP, 'awg-client1.conf')
+        if not os.path.exists(conf):
+            print("no awg-client1.conf — provision the AWG client config first"); sys.exit(1)
         def setkey(k, v):
             txt = open(conf).read()
             if _re.search(rf'^{k}\s*=', txt, _re.M):
@@ -1357,6 +1377,15 @@ def cmd_awg(args):
     print("usage: doroga awg status|install|on|off"); sys.exit(1)
 
 
+def _ask(prompt):
+    """Menu input that survives EOF (headless/pipe) instead of tracebacking."""
+    try:
+        return input(prompt).strip()
+    except EOFError:
+        print()
+        return 'q'
+
+
 def cmd_menu():
     """Interactive menu — bare `doroga` lands here (frs-style)."""
     while True:
@@ -1376,7 +1405,7 @@ def cmd_menu():
         print()
         print("\033[2mselect a number · enter = refresh status · q = quit\033[0m")
         try:
-            ch = input('Choice: ').strip()
+            ch = _ask('Choice: ').strip()
         except EOFError:
             print("\n(no tty — use: doroga <command>)")
             return
@@ -1389,87 +1418,87 @@ def cmd_menu():
                 for i, tname in enumerate(tiers, 1):
                     mark = ' <-' if tname == now else ''
                     print(f" {i}) {tname}{mark}")
-                pick = input('tier number (empty=cancel): ').strip()
+                pick = _ask('tier number (empty=cancel): ').strip()
                 if pick.isdigit() and 1 <= int(pick) <= len(tiers):
                     cmd_switch(tiers[int(pick) - 1])
             except Exception as e:
                 print("switch error:", str(e)[:70])
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '2':
             cmd_test('deep')
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '3':
             print(" 1) start all     2) stop all (UNPROTECTED!)     3) restart all     q) back")
-            c = input('Choice: ').strip()
+            c = _ask('Choice: ').strip()
             if c == '1': cmd_start()
             elif c == '2': cmd_stop()
             elif c == '3': cmd_restart()
         elif ch == '4':
             print("\n 1) zapret (presets)   3) awg (junk/padding)   5) mux on/off")
             print(" 2) reality (sni/fp)    4) zapret: install|on|off  6) awg on|off       q) back")
-            c = input('Choice: ').strip()
+            c = _ask('Choice: ').strip()
             protos = {'1': 'zapret', '2': 'reality', '3': 'awg', '5': 'mux'}
             if c == '4':
-                act = input('zapret action (install/on/off): ').strip()
+                act = _ask('zapret action (install/on/off): ').strip()
                 if act in ('install', 'on', 'off'): cmd_zapret([act])
             elif c == '6':
-                act = input('awg action (install/on/off): ').strip()
+                act = _ask('awg action (install/on/off): ').strip()
                 if act in ('install', 'on', 'off'): cmd_awg([act])
             elif c in protos:
                 proto = protos[c]
-                argline = input(f'doroga strategy {proto} <params>: ').strip()
+                argline = _ask(f'doroga strategy {proto} <params>: ').strip()
                 if argline:
                     cmd_strategy([proto] + argline.split())
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '5':
-            arg = input('tun on|off: ').strip()
+            arg = _ask('tun on|off: ').strip()
             if arg in ('on', 'off'): cmd_tun(arg)
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '6':
             cmd_update()
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '7':
             cmd_build(force=True)
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '8':
             cmd_test('deep')
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '9':
             cmd_log(40)
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '10':
             subprocess.run(['journalctl', '--user', '-u', 'doroga-awg', '-u', 'doroga-xhttp',
                              '--no-pager', '-n', '40'])
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '11':
             print(" 1) add subscription    2) list    3) remove")
-            c = input('Choice: ').strip()
+            c = _ask('Choice: ').strip()
             if c == '1':
-                url = input('subscription URL: ').strip()
-                name = input('tier name (auto-<name>): ').strip()
+                url = _ask('subscription URL: ').strip()
+                name = _ask('tier name (auto-<name>): ').strip()
                 if url: cmd_sub(['add', url, name])
             elif c == '2': cmd_sub(['list'])
             elif c == '3':
-                name = input('tier name to remove: ').strip()
+                name = _ask('tier name to remove: ').strip()
                 if name: cmd_sub(['remove', name])
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch == '12':
             print("This will stop and remove doroga services, configs and binaries.")
             print("Add --purge to also delete all private data (keys, subscriptions, cache).")
-            confirm = input('type "uninstall" to confirm: ').strip()
+            confirm = _ask('type "uninstall" to confirm: ').strip()
             if confirm == 'uninstall':
-                purge = input('purge private data too? [y/N]: ').strip().lower() == 'y'
+                purge = _ask('purge private data too? [y/N]: ').strip().lower() == 'y'
                 cmd_uninstall(purge=purge)
             else:
                 print("aborted")
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
         elif ch in ('q', 'Q'):
             return
         elif ch == '':
             continue  # documented default: refresh status
         else:
             print(" 1-12 or q only")
-            input('\nenter to continue... ')
+            _ask('\nenter to continue... ')
 
 def api_proxy(tag):
     """GET a proxy object from the clash API (menu helper)."""
