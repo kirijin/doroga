@@ -8,7 +8,7 @@ requirement — the only files outside the app dir).
 Subcommands:
   run                     exec the sing-box core (used by doroga.service)
   status                  selector state, tier health, exit IP
-  switch NAME             aeza|blanc|4diana|us|de|se
+  switch NAME             sb|awg|stls|4diana|us|de|se
   test                    probe current tier exit
   log [N]                 journal tail
   check                   validate the config with the bundled core
@@ -38,7 +38,7 @@ CLI_LINK = os.path.expanduser('~/.local/bin/doroga')
 UNIT_DIR = os.path.expanduser('~/.config/systemd/user')
 BASE = 'http://127.0.0.1:9097'
 SOCKS = 'socks5h://127.0.0.1:20808'
-ORDER = ['auto-aeza', 'auto-blanc', 'auto-diana']
+ORDER = ['doroga-sb', 'doroga-awg', 'doroga-stls3', 'auto-diana']
 TIERS_EXTRA = {'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}
 DIANA_URL = "https://raw.githubusercontent.com/EEvanescence/4Diana/main/Singbox.json"
 
@@ -51,20 +51,16 @@ def _local_ports():
     return ports
 
 def _hosts():
-    """Private deployment config: VPS IP, blanc URL. Never in git."""
+    """Private deployment config: VPS IP. Never in git."""
     hp = os.path.join(APP, 'hosts.json')
     if os.path.exists(hp):
         return json.load(open(hp))
     print("FATAL: no ~/.doroga/hosts.json - private deployment config is missing.")
     print("Create it:  echo '{\"vps\": \"YOUR_VPS_IP\"}' > ~/.doroga/hosts.json")
-    print("(blanc: echo '<blanc sub url>' > ~/.doroga/blanc_sub_url  if you have one)")
     sys.exit(1)
 
 
 VPS_IP = _hosts().get("vps", "")
-def _blanc_url():
-    bp = os.path.join(APP, 'blanc_sub_url')
-    return open(bp).read().strip() if os.path.exists(bp) else None
 RULE_ZIP = "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/sing-box.zip"
 REMOTE_RULE_SETS = {
  'antizapret': 'https://github.com/savely-krasovsky/antizapret-sing-box/releases/latest/download/antizapret.srs',
@@ -153,7 +149,7 @@ def notify(msg):
 def units():
     return {
       'doroga.service': f"""[Unit]
-Description=doroga — headless VPN (aeza > blanc > 4diana)
+Description=doroga — headless VPN (sb > awg > stls3 > diana)
 After=network.target
 
 [Service]
@@ -277,10 +273,9 @@ def cmd_status():
 
 def cmd_switch(arg):
     tier = arg if arg.startswith('auto-') else {k: v for k, v in
-        {'aeza': 'auto-aeza', 'blanc': 'auto-blanc', '4diana': 'auto-diana',
-         'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se', 'awg': 'aeza-awg',
-         'aeza-awg': 'aeza-awg', 'shadowtls': 'shadowtls-aeza',
-         'shadowtls-aeza': 'shadowtls-aeza'}.items()}.get(arg)
+        {'sb': 'doroga-sb', 'awg': 'doroga-awg', 'stls': 'doroga-stls3',
+         'stls3': 'doroga-stls3', '4diana': 'auto-diana',
+         'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}.items()}.get(arg)
     if not tier:
         print("unknown tier:", arg); sys.exit(1)
     api('/proxies/sel', 'PUT', {"name": tier})
@@ -310,7 +305,8 @@ def _test_deep():
     sel = api('/proxies/' + urllib.parse.quote('sel'))
     tiers = sel.get('all', [])
     original = sel.get('now')
-    engine_ports = {'aeza-awg': 18394, 'shadowtls-aeza': 18395}
+    _lp = _local_ports()
+    engine_ports = {'doroga-awg': _lp['awg'], 'doroga-stls3': _lp['stls']}
     rows = []
     print(f"{'tier':18s} {'204':>4s} {'ms':>6s}  outbound-seen")
     for tier in tiers:
@@ -539,20 +535,7 @@ def cmd_build(force=False):
     """force=True applies immediately even with a working connection (explicit user action)."""
     # ---------- aeza: prefer the sub URL, fall back to static identity ----------
     aeza = None
-    sub_url_path = os.path.join(APP, 'aeza_sub_url')
-    if os.path.exists(sub_url_path):
-        try:
-            aurl = open(sub_url_path).read().strip()
-            d = json.loads(urllib.request.urlopen(
-                urllib.request.Request(aurl, headers=UA), timeout=25).read().decode())
-            cands = [o for o in d.get('outbounds', []) if o.get('type') == 'vless']
-            if cands:
-                aeza = cands[0]
-                aeza['tag'] = 'aeza-reality'
-                print("aeza tier: fetched from subscription URL")
-        except Exception as e:
-            print("WARN: aeza sub fetch failed, using static identity:", e)
-    if aeza is None:
+    if True:
         srv = json.load(open(os.path.join(APP, 'aeza_params.json')))
         uuid = json.load(open(os.path.join(APP, 'aeza_identity.json')))['uuid']
         _sp = json.load(open(os.path.join(APP, 'aeza_params.json')))
@@ -581,41 +564,20 @@ def cmd_build(force=False):
                            "server_port": 9443, "version": 3, "password": st_pass,
                            "tls": {"enabled": True, "utls": {"enabled": True, "fingerprint": "chrome"}}}
                 print("shadowtls tier: configured (aeza:9443 v3, in-process)")
-    blanc_url = _blanc_url()
-    if not blanc_url:
-        print("blanc: no blanc_sub_url - skipping tier")
-        blanc_nodes, blanc_ok = [], False
-        raw = ''
-    else:
-        raw = fetch(blanc_url, os.path.join(APP, 'cache_blanc.b64')).decode('ascii', 'ignore').strip()
-    raw += '=' * (-len(raw) % 4)
-    try:
-        blanc_text = base64.b64decode(raw).decode('utf-8', 'ignore')
-    except Exception:
-        blanc_text = open(os.path.join(APP, 'cache_blanc.txt')).read()
-    blanc_nodes, bseen = [], set()
-    for line in blanc_text.splitlines():
-        if not line.strip().startswith('vless://'):
-            continue
-        p = urllib.parse.urlparse(line.strip())
-        q = {k: v[0] for k, v in urllib.parse.parse_qs(p.query).items()}
-        name = urllib.parse.unquote(p.fragment) or p.hostname
-        if is_ru(name):
-            continue
-        if p.hostname in bseen:
-            continue
-        bseen.add(p.hostname)
-        _sp = json.load(open(os.path.join(APP, 'aeza_params.json')))
-        tls = {"enabled": q.get('security') in ('tls', 'reality'),
-                "server_name": _sp.get('sni') or q.get('sni', p.hostname)}
-        if _sp.get('fingerprint'):
-            tls["utls"] = {"enabled": True, "fingerprint": _sp['fingerprint']}
-        if q.get('fp'):
-            tls["utls"] = {"enabled": True, "fingerprint": q['fp']}
-        if q.get('security') == 'reality':
-            tls["reality"] = {"enabled": True, "public_key": q.get('pbk', ''), "short_id": q.get('sid', '')}
-        blanc_nodes.append({"type": "vless", "tag": f"B: {name[:36]}", "server": p.hostname,
-            "server_port": p.port or 443, "uuid": p.username, "flow": q.get('flow', ''), "tls": tls})
+
+    custom_subs_nodes = []
+    for cs in json.load(open(os.path.join(APP, 'custom_subs.json'))) if os.path.exists(os.path.join(APP, 'custom_subs.json')) else []:
+        try:
+            body = fetch(cs['url'], os.path.join(APP, f"cache_custom_{cs['name']}.b64"), 45)
+            outbs, fmt = detect_and_convert(body, cs['name'])
+        except Exception as e:
+            print(f"WARN: custom sub '{cs['name']}' fetch failed ({str(e)[:50]}); keeping cache"); continue
+        custom_subs_nodes.extend(outbs)
+        print(f"custom sub '{cs['name']}': {len(outbs)} outbounds ({fmt}) -> merged into doroga-sb")
+    awg_engine = os.path.join(APP, 'awg-engine.json')
+    awg_socks_member = {"type": "socks", "tag": "aeza-awg", "server": "127.0.0.1",
+                         "server_port": _lp["awg"], "version": "4",
+                         "domain_resolver": "remote-doh"} if os.path.exists(awg_engine) else None
     diana_raw = fetch(DIANA_URL, os.path.join(APP, 'cache_diana.json')).decode()
     sub = json.loads(diana_raw)
     diana_cands = [o for o in sub.get('outbounds', [])
@@ -628,37 +590,25 @@ def cmd_build(force=False):
         dseen.add(o['server'])
         o['tag'] = '4D: ' + o.get('tag', '')[:40]
         diana_nodes.append(o)
-    awg_engine = os.path.join(APP, 'awg-engine.json')
-    awg_socks_member = {"type": "socks", "tag": "aeza-awg", "server": "127.0.0.1",
-                         "server_port": _lp["awg"], "version": "4",
-                         "domain_resolver": "remote-doh"} if os.path.exists(awg_engine) else None
-    custom_subs_nodes, custom_tiers = [], []
-    for cs in json.load(open(os.path.join(APP, 'custom_subs.json'))) if os.path.exists(os.path.join(APP, 'custom_subs.json')) else []:
-        try:
-            body = fetch(cs['url'], os.path.join(APP, f"cache_custom_{cs['name']}.b64"), 45)
-            outbs, fmt = detect_and_convert(body, cs['name'])
-        except Exception as e:
-            print(f"WARN: custom sub '{cs['name']}' fetch failed ({str(e)[:50]}); keeping cache"); continue
-        tags = [o['tag'] for o in outbs]
-        custom_subs_nodes.extend(outbs)
-        custom_tiers.append({"type": "urltest", "tag": f"auto-{cs['name']}", "outbounds": tags,
-                              "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
-                              "tolerance": 50, "interrupt_exist_connections": False})
-        print(f"custom sub '{cs['name']}': {len(tags)} outbounds ({fmt})")
 
     tiers = [
-      {"type": "urltest", "tag": "auto-aeza",
-       "outbounds": ["aeza-reality"] + (["aeza-awg"] if awg_socks_member else []),
-       "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
-       "tolerance": 50, "interrupt_exist_connections": False},
-      {"type": "urltest", "tag": "auto-blanc", "outbounds": [o['tag'] for o in blanc_nodes][:30],
+      {"type": "urltest", "tag": "doroga-sb",
+       "outbounds": ["aeza-reality"] + [o['tag'] for o in custom_subs_nodes],
        "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
        "tolerance": 50, "interrupt_exist_connections": False},
       {"type": "urltest", "tag": "auto-diana", "outbounds": [o['tag'] for o in diana_nodes][:30],
        "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
        "tolerance": 50, "interrupt_exist_connections": False},
     ]
-    all_nodes = blanc_nodes + diana_nodes
+    if awg_socks_member:
+        tiers.insert(1, {"type": "urltest", "tag": "doroga-awg", "outbounds": ["aeza-awg"],
+           "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
+           "tolerance": 50, "interrupt_exist_connections": False})
+    if st_out:
+        tiers.insert(2, {"type": "urltest", "tag": "doroga-stls3", "outbounds": ["shadowtls-aeza"],
+           "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
+           "tolerance": 50, "interrupt_exist_connections": False})
+    all_nodes = diana_nodes + custom_subs_nodes
     country_groups = []
     for code, marks in {'us': ['\U0001F1FA\U0001F1F8', ' US |', 'США'],
                          'de': ['\U0001F1E9\U0001F1EA', ' DE |', 'Германия'],
@@ -686,11 +636,9 @@ def cmd_build(force=False):
     secret = old.get('experimental', {}).get('clash_api', {}).get('secret') or \
         ''.join(random.choice('abcdef0123456789') for _ in range(24))
     sel = {"type": "selector", "tag": "sel",
-           "outbounds": ["auto-aeza"] + (["aeza-awg"] if awg_socks_member else []) +
-                        ["auto-blanc", "auto-diana"] + [g['tag'] for g in country_groups] +
-                        [ct["tag"] for ct in custom_tiers] +
-                        (["shadowtls-aeza"] if st_out else []),
-           "default": "auto-aeza", "interrupt_exist_connections": False}
+           "outbounds": ["doroga-sb", "doroga-awg", "doroga-stls3", "auto-diana"] +
+                        [g['tag'] for g in country_groups],
+           "default": "doroga-sb", "interrupt_exist_connections": False}
     # ---------- rule-sets (runetfreedom, local .srs) ----------
     rule_set_defs, rs_route_rules, rs_dns_rules = [], [], []
     rdir = RULES
@@ -781,7 +729,7 @@ def cmd_build(force=False):
         "final": dns_final},
       "inbounds": inbounds,
       "endpoints": [],
-      "outbounds": [aeza] + ([awg_socks_member] if awg_socks_member else []) + ([st_out] if st_out else []) + blanc_nodes + diana_nodes + tiers + custom_tiers + custom_subs_nodes + country_groups + [sel,
+      "outbounds": [aeza] + ([awg_socks_member] if awg_socks_member else []) + ([st_out] if st_out else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
         {"type": "direct", "tag": "direct"}, {"type": "block", "tag": "blocked"}],
       "route": {"default_domain_resolver": "remote-doh",
         "rule_set": rule_set_defs,
@@ -825,21 +773,21 @@ def cmd_build(force=False):
 # ---------------- watchdog ----------------
 
 def cmd_watchdog():
-    state = {'tier': 'auto-aeza', 'ticks': 0}
+    state = {'tier': 'doroga-sb', 'ticks': 0}
     if os.path.exists(WSTATE):
         try: state.update(json.load(open(WSTATE)))
         except Exception: pass
     state['ticks'] += 1
-    sel = api('/proxies/sel').get('now', 'auto-aeza')
-    cur = sel if sel in ORDER else 'auto-aeza'
+    sel = api('/proxies/sel').get('now', 'doroga-sb')
+    cur = sel if sel in ORDER else 'doroga-sb'
     ip = probe()
     if ip:
-        if cur != 'auto-aeza' and state['ticks'] % 15 == 0:
-            api('/proxies/sel', 'PUT', {"name": 'auto-aeza'})
+        if cur != 'doroga-sb' and state['ticks'] % 15 == 0:
+            api('/proxies/sel', 'PUT', {"name": 'doroga-sb'})
             ip2 = probe()
             if ip2:
-                state['tier'] = 'auto-aeza'
-                print(f"recovered: returned to auto-aeza (exit {ip2})")
+                state['tier'] = 'doroga-sb'
+                print(f"recovered: returned to doroga-sb (exit {ip2})")
             else:
                 api('/proxies/sel', 'PUT', {"name": cur})
                 print(f"aeza still blocked; stayed on {cur} (exit {ip})")

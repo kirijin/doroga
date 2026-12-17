@@ -52,8 +52,13 @@ The main sing-box process classifies every connection:
 - **Everything else** goes direct. Split-tunnel is the default mode.
 
 Transport selection runs through a selector with per-tier health checks.
-The tiers, in priority order: `auto-aeza` (REALITY + AWG via side-kick),
-`auto-blanc`, `auto-diana`, country pools, `shadowtls-aeza`.
+Tiers are **per-transport**, not per-provider: `doroga-sb` (REALITY plus
+every sing-box-protocol node imported from your custom subscriptions),
+`doroga-awg` (AmneziaWG engine), `doroga-stls3` (ShadowTLS engine),
+`auto-diana` and country pools from public subscriptions. Adding a
+subscription with `doroga sub add` auto-classifies its nodes into the
+matching transport tier. zapret is a packet-layer under everything, not a
+selectable tier.
 
 ## The side-kick engines
 
