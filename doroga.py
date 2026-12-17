@@ -1275,6 +1275,74 @@ def cmd_restart():
         print(f"  {u}: {st.stdout.strip()}")
     print("probe:", probe(8) or "FAILED")
 
+def cmd_zapret(args):
+    """zapret lifecycle (strictly manual; root-setup.sh --zapret installs it).
+    doroga zapret status|install|on|off"""
+    act = args[0] if args else 'status'
+    root_setup = os.path.join(APP, 'root-setup.sh')
+    if act == 'status':
+        st = sh(['systemctl', 'is-active', 'zapret'], 5).stdout.strip()
+        print("zapret:", st or 'inactive')
+        if st == 'active':
+            r = sh(['systemctl', 'show', 'zapret', '-p', 'ExecStart'], 5)
+            print("exec:", r.stdout.strip()[:100])
+        return
+    if act == 'install':
+        if not os.path.exists(root_setup):
+            print("no root-setup.sh at", root_setup); sys.exit(1)
+        print("running: sudo bash", root_setup, "--zapret")
+        r = sh(['sudo', 'bash', root_setup, '--zapret'], 300)
+        print(r.stdout.strip()[-300:])
+        return
+    if act in ('on', 'off'):
+        sudo = ['sudo', 'systemctl']
+        if act == 'on':
+            sh(sudo + ['enable', '--now', 'zapret'], 30)
+        else:
+            sh(sudo + ['stop', 'zapret'], 30)
+            sh(sudo + ['disable', 'zapret'], 30)
+        st = sh(['systemctl', 'is-active', 'zapret'], 5).stdout.strip()
+        print("zapret:", st or 'inactive')
+        return
+    print("usage: doroga zapret status|install|on|off"); sys.exit(1)
+
+
+def cmd_awg(args):
+    """AWG engine lifecycle (on-demand; not part of the default install).
+    doroga awg status|install|on|off"""
+    act = args[0] if args else 'status'
+    unit = 'doroga-awg.service'
+    eng_cfg = os.path.join(APP, 'awg-engine.json')
+    if act == 'status':
+        st = sh(['systemctl', '--user', 'is-active', unit], 5).stdout.strip()
+        print("awg engine:", st or 'inactive')
+        print("engine config:", "present" if os.path.exists(eng_cfg) else "MISSING (provision awg-engine.json first)")
+        return
+    if act == 'install':
+        if not os.path.exists(eng_cfg):
+            print("provision awg-engine.json first (it holds your tunnel keys); nothing installed"); return
+        body = "[Unit]\nDescription=doroga AWG engine (fork sing-box, socks 18394)\n\n[Service]\n" \
+               f"ExecStart={APP}/bin/sing-box run -c {eng_cfg}\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n"
+        open(os.path.join(UNIT_DIR, unit), 'w').write(body)
+        sh(['systemctl', '--user', 'daemon-reload'], 10)
+        print("awg engine unit staged (config must exist for start)")
+        return
+    if act in ('on', 'off'):
+        if act == 'on':
+            if not os.path.exists(eng_cfg):
+                print("no awg-engine.json - provision it first"); sys.exit(1)
+            if not os.path.exists(os.path.join(UNIT_DIR, unit)):
+                cmd_awg(['install'])
+            sh(['systemctl', '--user', 'enable', '--now', unit], 30)
+        else:
+            sh(['systemctl', '--user', 'stop', unit], 30)
+            sh(['systemctl', '--user', 'disable', unit], 30)
+        st = sh(['systemctl', '--user', 'is-active', unit], 5).stdout.strip()
+        print("awg engine:", st or 'inactive')
+        return
+    print("usage: doroga awg status|install|on|off"); sys.exit(1)
+
+
 def cmd_menu():
     """Interactive menu — bare `doroga` lands here (frs-style)."""
     while True:
@@ -1324,10 +1392,16 @@ def cmd_menu():
             elif c == '3': cmd_restart()
         elif ch == '4':
             print("\n 1) zapret (presets)   3) awg (junk/padding)   5) mux on/off")
-            print(" 2) reality (sni/fp)                        q) back")
+            print(" 2) reality (sni/fp)    4) zapret: install|on|off  6) awg on|off       q) back")
             c = input('Choice: ').strip()
             protos = {'1': 'zapret', '2': 'reality', '3': 'awg', '5': 'mux'}
-            if c in protos:
+            if c == '4':
+                act = input('zapret action (install/on/off): ').strip()
+                if act in ('install', 'on', 'off'): cmd_zapret([act])
+            elif c == '6':
+                act = input('awg action (install/on/off): ').strip()
+                if act in ('install', 'on', 'off'): cmd_awg([act])
+            elif c in protos:
                 proto = protos[c]
                 argline = input(f'doroga strategy {proto} <params>: ').strip()
                 if argline:
@@ -1353,7 +1427,7 @@ def cmd_menu():
             subprocess.run(['journalctl', '--user', '-u', 'doroga-awg', '-u', 'doroga-xhttp',
                              '--no-pager', '-n', '40'])
             input('\nenter to continue... ')
-        elif ch == '12':
+        elif ch == '11':
             print(" 1) add subscription    2) list    3) remove")
             c = input('Choice: ').strip()
             if c == '1':
@@ -1365,7 +1439,7 @@ def cmd_menu():
                 name = input('tier name to remove: ').strip()
                 if name: cmd_sub(['remove', name])
             input('\nenter to continue... ')
-        elif ch == '13':
+        elif ch == '12':
             print("This will stop and remove doroga services, configs and binaries.")
             print("Add --purge to also delete all private data (keys, subscriptions, cache).")
             confirm = input('type "uninstall" to confirm: ').strip()
@@ -1403,7 +1477,8 @@ def main():
          'log': cmd_log, 'watchdog': cmd_watchdog, 'build': cmd_build, 'update': cmd_update,
          'install': cmd_install, 'tun': cmd_tun,
          'stop': cmd_stop, 'start': cmd_start, 'restart': cmd_restart,
-         'strategy': cmd_strategy, 'sub': cmd_sub}
+         'strategy': cmd_strategy, 'sub': cmd_sub,
+         'zapret': cmd_zapret, 'awg': cmd_awg}
     if cmd == 'uninstall':
         cmd_uninstall(purge='--purge' in sys.argv)
     elif cmd == 'check':
@@ -1420,6 +1495,8 @@ def main():
             cmd_build(force=(arg == 'force'))
         elif cmd == 'test':
             cmd_test(arg or '')
+        elif cmd in ('zapret', 'awg'):
+            m[cmd](sys.argv[2:])
         else:
             m[cmd]()
     else:
