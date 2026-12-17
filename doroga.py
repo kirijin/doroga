@@ -38,14 +38,14 @@ CLI_LINK = os.path.expanduser('~/.local/bin/doroga')
 UNIT_DIR = os.path.expanduser('~/.config/systemd/user')
 BASE = 'http://127.0.0.1:9097'
 SOCKS = 'socks5h://127.0.0.1:20808'
-ORDER = ['doroga-sb', 'doroga-awg', 'doroga-stls3', 'auto-diana']
+ORDER = ['doroga-sb', 'doroga-awg', 'doroga-stls3', 'doroga-xhttp', 'auto-diana']
 TIERS_EXTRA = {'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}
 DIANA_URL = "https://raw.githubusercontent.com/EEvanescence/4Diana/main/Singbox.json"
 
 
 def _local_ports():
     lp = os.path.join(APP, 'local_ports.json')
-    ports = {"mixed": 20808, "awg": 18394, "stls": 18395}
+    ports = {"mixed": 20808, "awg": 18394, "stls": 18395, "xhttp": 18396}
     if os.path.exists(lp):
         ports.update(json.load(open(lp)))
     return ports
@@ -274,7 +274,8 @@ def cmd_status():
 def cmd_switch(arg):
     tier = arg if arg.startswith('auto-') else {k: v for k, v in
         {'sb': 'doroga-sb', 'awg': 'doroga-awg', 'stls': 'doroga-stls3',
-         'stls3': 'doroga-stls3', '4diana': 'auto-diana',
+         'stls3': 'doroga-stls3', 'xhttp': 'doroga-xhttp',
+         'doroga-xhttp': 'doroga-xhttp', '4diana': 'auto-diana',
          'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}.items()}.get(arg)
     if not tier:
         print("unknown tier:", arg); sys.exit(1)
@@ -306,7 +307,7 @@ def _test_deep():
     tiers = sel.get('all', [])
     original = sel.get('now')
     _lp = _local_ports()
-    engine_ports = {'doroga-awg': _lp['awg'], 'doroga-stls3': _lp['stls']}
+    engine_ports = {'doroga-awg': _lp['awg'], 'doroga-stls3': _lp['stls'], 'doroga-xhttp': _lp['xhttp']}
     rows = []
     print(f"{'tier':18s} {'204':>4s} {'ms':>6s}  outbound-seen")
     for tier in tiers:
@@ -591,6 +592,12 @@ def cmd_build(force=False):
         o['tag'] = '4D: ' + o.get('tag', '')[:40]
         diana_nodes.append(o)
 
+    aeza_xhttp = None
+    if _sp.get('uuid_xhttp') and os.path.exists(os.path.join(APP, 'xray-engine.json')):
+        aeza_xhttp = {"type": "socks", "tag": "aeza-xhttp", "server": "127.0.0.1",
+                       "server_port": _lp["xhttp"], "version": "4",
+                       "domain_resolver": "remote-doh"}
+
     tiers = [
       {"type": "urltest", "tag": "doroga-sb",
        "outbounds": ["aeza-reality"] + [o['tag'] for o in custom_subs_nodes],
@@ -606,6 +613,11 @@ def cmd_build(force=False):
            "tolerance": 50, "interrupt_exist_connections": False})
     if st_out:
         tiers.insert(2, {"type": "urltest", "tag": "doroga-stls3", "outbounds": ["shadowtls-aeza"],
+           "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
+           "tolerance": 50, "interrupt_exist_connections": False})
+    if aeza_xhttp:
+        tiers.insert(3 if st_out else 2, {"type": "urltest", "tag": "doroga-xhttp",
+           "outbounds": ["aeza-xhttp"],
            "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
            "tolerance": 50, "interrupt_exist_connections": False})
     all_nodes = diana_nodes + custom_subs_nodes
@@ -636,7 +648,7 @@ def cmd_build(force=False):
     secret = old.get('experimental', {}).get('clash_api', {}).get('secret') or \
         ''.join(random.choice('abcdef0123456789') for _ in range(24))
     sel = {"type": "selector", "tag": "sel",
-           "outbounds": ["doroga-sb", "doroga-awg", "doroga-stls3", "auto-diana"] +
+           "outbounds": ["doroga-sb", "doroga-awg", "doroga-stls3", "doroga-xhttp", "auto-diana"] +
                         [g['tag'] for g in country_groups],
            "default": "doroga-sb", "interrupt_exist_connections": False}
     # ---------- rule-sets (runetfreedom, local .srs) ----------
@@ -729,7 +741,7 @@ def cmd_build(force=False):
         "final": dns_final},
       "inbounds": inbounds,
       "endpoints": [],
-      "outbounds": [aeza] + ([awg_socks_member] if awg_socks_member else []) + ([st_out] if st_out else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
+      "outbounds": [aeza] + ([awg_socks_member] if awg_socks_member else []) + ([st_out] if st_out else []) + ([aeza_xhttp] if aeza_xhttp else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
         {"type": "direct", "tag": "direct"}, {"type": "block", "tag": "blocked"}],
       "route": {"default_domain_resolver": "remote-doh",
         "rule_set": rule_set_defs,
@@ -1266,7 +1278,7 @@ print('cover -> {dom}')
     # ---------- port (local listen ports) ----------
     if proto == 'port':
         lp_path = os.path.join(APP, 'local_ports.json')
-        ports = {"mixed": 20808, "awg": 18394, "stls": 18395}
+        ports = {"mixed": 20808, "awg": 18394, "stls": 18395, "xhttp": 18396}
         if os.path.exists(lp_path): ports.update(json.load(open(lp_path)))
         if not param or param == 'list':
             print("local listen ports (what your apps connect to):")
@@ -1274,8 +1286,8 @@ print('cover -> {dom}')
             print("change: doroga strategy port <mixed|awg|stls> <new_port>")
             return
         tr = param
-        if tr not in ('mixed', 'awg', 'stls'):
-            print("unknown transport:", tr, "| known: mixed awg stls"); sys.exit(1)
+        if tr not in ('mixed', 'awg', 'stls', 'xhttp'):
+            print("unknown transport:", tr, "| known: mixed awg stls xhttp"); sys.exit(1)
         if not vals: print("usage: doroga strategy port %s <new_port>" % tr); sys.exit(1)
         try: new = int(vals[0])
         except ValueError: print("port must be a number"); sys.exit(1)
@@ -1286,14 +1298,14 @@ print('cover -> {dom}')
             print(f"port {new} already in use:"); sys.exit(1)
         ports[tr] = new
         json.dump(ports, open(lp_path, 'w'), indent=1); os.chmod(lp_path, 0o600)
-        if tr in ('awg', 'stls'):
-            eng = 'awg-engine.json' if tr == 'awg' else 'stls-engine.json'
+        if tr in ('awg', 'stls', 'xhttp'):
+            eng = {'awg': 'awg-engine.json', 'stls': 'stls-engine.json', 'xhttp': 'xray-engine.json'}[tr]
             ep = os.path.join(APP, eng)
             if os.path.exists(ep):
                 c = json.load(open(ep))
                 c['inbounds'][0]['listen_port'] = new
                 json.dump(c, open(ep, 'w'), indent=1); os.chmod(ep, 0o600)
-            unit = 'doroga-awg.service' if tr == 'awg' else 'doroga-stls.service'
+            unit = {'awg': 'doroga-awg.service', 'stls': 'doroga-stls.service', 'xhttp': 'doroga-xhttp.service'}[tr]
             sh(['systemctl', '--user', 'restart', unit], 15)
             st = sh(['systemctl', '--user', 'is-active', unit], 5)
             print(f"engine {eng} listen_port -> {new} | {unit}: {st.stdout.strip()}")
