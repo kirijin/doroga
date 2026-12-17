@@ -136,8 +136,8 @@ enforcement (ads/scam/malware/gambling/fake-news blackholed), tier selection
 via urltest groups, and the Clash API that doroga's control plane talks to.
 
 **Side-kick engines** (one process per transport sing-box can't speak)
-handle everything that is *protocol*: xray for XHTTP and ML-KEM, the
-amnezia-box fork for AmneziaWG, the amnezia-box fork for ShadowTLS v3 (dropped v1.6.0).
+handle everything that is *protocol*: the amnezia-box fork for AmneziaWG,
+and xray for XHTTP and ML-KEM.
 Each exposes a local SOCKS port (v4, IP-only) that the main core references
 as a plain socks member -- the bridge that lets sing-box route traffic
 through protocols it doesn't natively understand.

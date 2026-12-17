@@ -49,17 +49,12 @@ chmod 600 "$APP/hosts.json" 2>/dev/null || true
 HVPS=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.doroga/hosts.json')))['vps'])")
 
 # --- secrets: prompt only if absent (re-runs keep existing config) ---
-if [ ! -f "$APP/aeza_sub_url" ]; then
-    printf "aeza subscription URL (the cdn7-.../s/<token>/aeza-sb.json link): "
-    IFS= read -r SUB
-    [ -n "$SUB" ] && printf '%s\n' "$SUB" > "$APP/aeza_sub_url" || die "sub URL is required for first install"
-fi
 if [ ! -f "$APP/aeza_identity.json" ]; then
     printf "client UUID (from your VPS x-ui client entry): "
     IFS= read -r UUID
     printf '{"uuid": "%s"}\n' "$UUID" > "$APP/aeza_identity.json"
 fi
-chmod 600 "$APP"/aeza_sub_url "$APP"/aeza_identity.json 2>/dev/null || true
+chmod 600 "$APP"/aeza_identity.json 2>/dev/null || true
 
 
 # --- systemd user units for the engines ---
