@@ -6,7 +6,7 @@
 set -eu
 
 APP="$HOME/.doroga"
-REPO="${DOROGA_REPO:-https://github.com/[NAME]/doroga}"
+REPO="${DOROGA_REPO:-https://github.com/kirijin/doroga}"
 TAG="${DOROGA_TAG:-latest}"
 
 say() { printf '%s\n' "$*"; }
