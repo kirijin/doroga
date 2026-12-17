@@ -504,11 +504,13 @@ def cmd_sub(args):
         name = (args[2] if len(args) > 2 else input('tier name [auto-used as auto-<name>]: ').strip()) or ''
         name = re.sub(r'[^\w-]', '', name.lower()) or 'sub' + str(len(reg) + 1)
         # probe + detect before saving
+        import urllib.request as _ur
         try:
-            body = fetch(url, os.path.join(APP, 'cache_probe.tmp'), 30)
-            outbs, fmt = detect_and_convert(body, name)
+            req = _ur.Request(url, headers={'User-Agent': 'doroga/1.0'})
+            body = _ur.urlopen(req, timeout=30).read()
         except Exception as e:
-            print("FAIL: cannot fetch/parse:", str(e)[:80]); sys.exit(1)
+            print("FAIL: cannot fetch subscription:", str(e)[:100]); sys.exit(1)
+        outbs, fmt = detect_and_convert(body, name)
         if not outbs:
             print(f"FAIL: format '{fmt}' not recognized or zero usable outbounds"); sys.exit(1)
         print(f"detected: {fmt} | {len(outbs)} outbounds -> tier auto-{name}")
@@ -566,7 +568,12 @@ def cmd_build(force=False):
                 print("shadowtls tier: configured (aeza:9443 v3, in-process)")
 
     custom_subs_nodes = []
-    for cs in json.load(open(os.path.join(APP, 'custom_subs.json'))) if os.path.exists(os.path.join(APP, 'custom_subs.json')) else []:
+    _cs_reg = []
+    _cs_path = os.path.join(APP, 'custom_subs.json')
+    if os.path.exists(_cs_path):
+        try: _cs_reg = json.load(open(_cs_path))
+        except Exception as e: print(f"WARN: custom_subs.json malformed ({e}); skipping custom subs")
+    for cs in _cs_reg:
         try:
             body = fetch(cs['url'], os.path.join(APP, f"cache_custom_{cs['name']}.b64"), 45)
             outbs, fmt = detect_and_convert(body, cs['name'])
@@ -789,7 +796,12 @@ def cmd_watchdog():
         try: state.update(json.load(open(WSTATE)))
         except Exception: pass
     state['ticks'] += 1
-    sel = api('/proxies/sel').get('now', 'doroga-sb')
+    try:
+        sel = api('/proxies/sel').get('now', 'doroga-sb')
+    except Exception:
+        print("watchdog: core API unreachable (doroga core down?) - skipping cycle")
+        json.dump(state, open(WSTATE, 'w'))
+        return
     cur = sel if sel in ORDER else 'doroga-sb'
     ip = probe()
     if ip:
