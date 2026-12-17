@@ -25,3 +25,5 @@ libs/
 hosts.json
 blanc_sub_url
 local_ports.json
+custom_subs.json
+xray-engine.json
