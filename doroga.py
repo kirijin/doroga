@@ -8,7 +8,7 @@ requirement — the only files outside the app dir).
 Subcommands:
   run                     exec the sing-box core (used by doroga.service)
   status                  selector state, tier health, exit IP
-  switch NAME             sb|awg|stls|4diana|us|de|se
+  switch NAME             sb|awg|4diana|us|de|se
   test                    probe current tier exit
   log [N]                 journal tail
   check                   validate the config with the bundled core
@@ -38,14 +38,14 @@ CLI_LINK = os.path.expanduser('~/.local/bin/doroga')
 UNIT_DIR = os.path.expanduser('~/.config/systemd/user')
 BASE = 'http://127.0.0.1:9097'
 SOCKS = 'socks5h://127.0.0.1:20808'
-ORDER = ['doroga-sb', 'doroga-awg', 'doroga-stls3', 'auto-diana', 'auto-us', 'auto-de']
+ORDER = ['doroga-sb', 'doroga-awg', 'auto-diana', 'auto-us', 'auto-de']
 TIERS_EXTRA = {'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}
 DIANA_URL = "https://raw.githubusercontent.com/EEvanescence/4Diana/main/Singbox.json"
 
 
 def _local_ports():
     lp = os.path.join(APP, 'local_ports.json')
-    ports = {"mixed": 20808, "awg": 18394, "stls": 18395, "xhttp": 18396}
+    ports = {"mixed": 20808, "awg": 18394, "xhttp": 18396}
     if os.path.exists(lp):
         ports.update(json.load(open(lp)))
     return ports
@@ -149,7 +149,7 @@ def notify(msg):
 def units():
     return {
       'doroga.service': f"""[Unit]
-Description=doroga — headless VPN (sb > awg > stls3 > diana)
+Description=doroga — headless VPN (sb > awg > diana)
 After=network.target
 
 [Service]
@@ -238,8 +238,6 @@ def _port_map():
             m[tg] = f"{o.get('server_port', '?')}/{('udp' if typ == 'shadowsocks' and o.get('method','').startswith('2022') else 'tcp')}"
         elif typ == 'socks':
             m[tg] = f"local:{o.get('server_port', '?')}"
-        elif typ == 'shadowtls':
-            m[tg] = f"{o.get('server_port', '?')}/tcp"
     if cfg.get('endpoints'):
         for e in cfg['endpoints']:
             if e.get('type') == 'awg': m[e.get('tag')] = f"{e.get('peers',[{}])[0].get('port','?')}/udp"
@@ -273,8 +271,8 @@ def cmd_status():
 
 def cmd_switch(arg):
     tier = arg if arg.startswith('auto-') else {k: v for k, v in
-        {'sb': 'doroga-sb', 'awg': 'doroga-awg', 'stls': 'doroga-stls3',
-         'stls3': 'doroga-stls3',  '4diana': 'auto-diana',
+        {'sb': 'doroga-sb', 'awg': 'doroga-awg',
+         '4diana': 'auto-diana',
          'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}.items()}.get(arg)
     if not tier:
         print("unknown tier:", arg); sys.exit(1)
@@ -306,7 +304,7 @@ def _test_deep():
     tiers = sel.get('all', [])
     original = sel.get('now')
     _lp = _local_ports()
-    engine_ports = {'doroga-awg': _lp['awg'], 'doroga-stls3': _lp['stls'], 'doroga-xhttp': _lp['xhttp']}
+    engine_ports = {'doroga-awg': _lp['awg'], 'doroga-xhttp': _lp['xhttp']}
     rows = []
     print(f"{'tier':18s} {'204':>4s} {'ms':>6s}  outbound-seen")
     for tier in tiers:
@@ -551,22 +549,6 @@ def cmd_build(force=False):
         if _sp.get('mux'):
             aeza["multiplex"] = {"enabled": True, "protocol": "h2mux", "max_connections": 4,
                                   "padding": True}
-    # ---------- shadowtls tier (aeza VPS: cover-site handshake, v3, via the side-kick engine) ----------
-    st_out = None
-    st_engine_cfg = os.path.join(APP, 'stls-engine.json')
-    if os.path.exists(st_engine_cfg):
-        st_out = {"type": "socks", "tag": "shadowtls-aeza", "server": "127.0.0.1", "server_port": _lp["stls"],
-                   "version": "4", "domain_resolver": "remote-doh"}
-        print("shadowtls tier: via the side-kick engine (socks 18395)")
-    else:
-        st_pass_path = os.path.join(APP, 'shadowtls_pass')
-        if os.path.exists(st_pass_path):
-            st_pass = open(st_pass_path).read().strip()
-            if len(st_pass) >= 24:
-                st_out = {"type": "shadowtls", "tag": "shadowtls-aeza", "server": "VPS_IP",
-                           "server_port": 9443, "version": 3, "password": st_pass,
-                           "tls": {"enabled": True, "utls": {"enabled": True, "fingerprint": "chrome"}}}
-                print("shadowtls tier: configured (aeza:9443 v3, in-process)")
 
     custom_subs_nodes = []
     _cs_reg = []
@@ -618,12 +600,8 @@ def cmd_build(force=False):
         tiers.insert(1, {"type": "urltest", "tag": "doroga-awg", "outbounds": ["aeza-awg"],
            "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
            "tolerance": 50, "interrupt_exist_connections": False})
-    if st_out:
-        tiers.insert(2, {"type": "urltest", "tag": "doroga-stls3", "outbounds": ["shadowtls-aeza"],
-           "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
-           "tolerance": 50, "interrupt_exist_connections": False})
     if aeza_xhttp:
-        tiers.insert(3 if st_out else 2, {"type": "urltest", "tag": "doroga-xhttp",
+        tiers.insert(2, {"type": "urltest", "tag": "doroga-xhttp",
            "outbounds": ["aeza-xhttp"],
            "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
            "tolerance": 50, "interrupt_exist_connections": False})
@@ -655,7 +633,7 @@ def cmd_build(force=False):
     secret = old.get('experimental', {}).get('clash_api', {}).get('secret') or \
         ''.join(random.choice('abcdef0123456789') for _ in range(24))
     sel = {"type": "selector", "tag": "sel",
-           "outbounds": ["doroga-sb", "doroga-awg", "doroga-stls3", "auto-diana"] +
+           "outbounds": ["doroga-sb", "doroga-awg", "auto-diana"] +
                         [g['tag'] for g in country_groups],
            "default": "doroga-sb", "interrupt_exist_connections": False}
     # ---------- rule-sets (runetfreedom, local .srs) ----------
@@ -748,7 +726,7 @@ def cmd_build(force=False):
         "final": dns_final},
       "inbounds": inbounds,
       "endpoints": [],
-      "outbounds": [aeza] + ([awg_socks_member] if awg_socks_member else []) + ([st_out] if st_out else []) + ([aeza_xhttp] if aeza_xhttp else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
+      "outbounds": [aeza] + ([awg_socks_member] if awg_socks_member else []) + ([aeza_xhttp] if aeza_xhttp else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
         {"type": "direct", "tag": "direct"}, {"type": "block", "tag": "blocked"}],
       "route": {"default_domain_resolver": "remote-doh",
         "rule_set": rule_set_defs,
@@ -1107,7 +1085,7 @@ def cmd_tun(arg):
 
 def cmd_stop():
     """Stop the doroga core and the AWG engine. Explicit user action only."""
-    units = ['doroga.service', 'doroga-awg.service', 'doroga-stls.service']
+    units = ['doroga.service', 'doroga-awg.service']
     for u in units:
         sh(['systemctl', '--user', 'stop', u], 15)
     for u in units:
@@ -1121,8 +1099,7 @@ def cmd_start():
     """Start the doroga core and the AWG engine."""
     sh(['systemctl', '--user', 'daemon-reload'], 10)
     sh(['systemctl', '--user', 'start', 'doroga.service'], 15)
-    for engine, unit in (('awg-engine.json', 'doroga-awg.service'),
-                          ('stls-engine.json', 'doroga-stls.service')):
+    for engine, unit in (('awg-engine.json', 'doroga-awg.service'), ('xray-engine.json', 'doroga-xhttp.service')):
         if os.path.exists(os.path.join(APP, engine)):
             sh(['systemctl', '--user', 'start', unit], 15)
     st1 = sh(['systemctl', '--user', 'is-active', 'doroga.service'], 5)
@@ -1131,35 +1108,11 @@ def cmd_start():
     cmd_status()
 
 
-def cmd_shadowtls_config():
-    """Emit the standalone ShadowTLS v3 client config (phones, other devices)."""
-    st_pass_path = os.path.join(APP, 'shadowtls_pass')
-    if not os.path.exists(st_pass_path):
-        print("no shadowtls password at", st_pass_path); sys.exit(1)
-    pw = open(st_pass_path).read().strip()
-    cfg = {
-      "log": {"level": "warn"},
-      "inbounds": [{"type": "mixed", "tag": "in", "listen": "0.0.0.0", "listen_port": 20809}],
-      "outbounds": [{"type": "shadowtls", "tag": "shadowtls-aeza", "server": "VPS_IP",
-                      "server_port": 9443, "version": 3, "password": pw,
-                      "tls": {"enabled": True, "utls": {"enabled": True, "fingerprint": "chrome"}}}],
-      "route": {"final": "shadowtls-aeza"}
-    }
-    out = os.path.join(APP, 'shadowtls-client.json')
-    json.dump(cfg, open(out, 'w'), indent=1)
-    os.chmod(out, 0o600)
-    print("written:", out)
-    print("this device: socks 127.0.0.1:20809 -> ShadowTLS v3 -> VPS:9443 -> cover-handshake (www.apple.com)")
-    print("other devices: copy the file, replace 'listen': '0.0.0.0' port 20809 with their local socks port;")
-    print("the outbound block (server/port/version/password/tls) is what they need")
-
-
 def cmd_strategy(args):
     """Per-protocol manipulation: doroga strategy <protocol> <param> [values...]
     zapret:   list | set <preset>           (presets: default|fake|disorder|split|ttl)
     reality:  sni <domain> | fingerprint <chrome|firefox|safari|ios|random|none>
     awg:      junk <jc> <jmin> <jmax> | padding <int>   (engine restart)
-    stls:     fingerprint <chrome|firefox|...>          (engine restart; cover site is server-side)
     mux:      on | off                                   (aeza REALITY tier, off by default)
     """
     import re as _re, subprocess as _sp
@@ -1256,50 +1209,20 @@ def cmd_strategy(args):
             return
         print("usage: doroga strategy awg junk <jc> <jmin> <jmax>|padding <int>"); return
 
-    # ---------- stls ----------
-    if proto == 'stls':
-        p = os.path.join(APP, 'stls-engine.json')
-        cfg = json.load(open(p))
-        if param == 'fingerprint':
-            fp = vals[0] if vals else 'chrome'
-            ob = next(o for o in cfg['outbounds'] if o.get('type') == 'shadowtls')
-            ob.setdefault('tls', {'enabled': True}).setdefault('utls', {'enabled': True})['fingerprint'] = fp
-            json.dump(cfg, open(p, 'w'), indent=1); os.chmod(p, 0o600)
-            print("ShadowTLS uTLS fingerprint ->", fp, "| restarting engine")
-            sh(['systemctl', '--user', 'restart', 'doroga-stls.service'], 15)
-            print("engine:", sh(['systemctl', '--user', 'is-active', 'doroga-stls.service'], 5).stdout.strip())
-            return
-        if param == 'cover':
-            # the cover site lives server-side on the VPS
-            if not vals: print("usage: doroga strategy stls cover <domain>"); sys.exit(1)
-            dom = vals[0]
-            r = subprocess.run(['ssh', '-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes', 'Aeza-SWE',
-                f'''python3 -c "
-import json
-p='/etc/doroga-sb/config.json'
-c=json.load(open(p))
-c['inbounds'][0]['handshake']['server']='{dom}'
-json.dump(c, open(p,'w'), indent=1)
-print('cover -> {dom}')
-" && systemctl restart doroga-sb && systemctl is-active doroga-sb'''],
-                capture_output=True, text=True, timeout=60)
-            print((r.stdout or r.stderr).strip()[:200])
-            return
-        print("usage: doroga strategy stls fingerprint <fp>|cover <domain>"); return
 
     # ---------- port (local listen ports) ----------
     if proto == 'port':
         lp_path = os.path.join(APP, 'local_ports.json')
-        ports = {"mixed": 20808, "awg": 18394, "stls": 18395, "xhttp": 18396}
+        ports = {"mixed": 20808, "awg": 18394, "xhttp": 18396}
         if os.path.exists(lp_path): ports.update(json.load(open(lp_path)))
         if not param or param == 'list':
             print("local listen ports (what your apps connect to):")
             for k, v in ports.items(): print(f"  {k:8s} {v}")
-            print("change: doroga strategy port <mixed|awg|stls> <new_port>")
+            print("change: doroga strategy port <mixed|awg|xhttp> <new_port>")
             return
         tr = param
-        if tr not in ('mixed', 'awg', 'stls', 'xhttp'):
-            print("unknown transport:", tr, "| known: mixed awg stls xhttp"); sys.exit(1)
+        if tr not in ('mixed', 'awg', 'xhttp'):
+            print("unknown transport:", tr, "| known: mixed awg xhttp"); sys.exit(1)
         if not vals: print("usage: doroga strategy port %s <new_port>" % tr); sys.exit(1)
         try: new = int(vals[0])
         except ValueError: print("port must be a number"); sys.exit(1)
@@ -1310,14 +1233,14 @@ print('cover -> {dom}')
             print(f"port {new} already in use:"); sys.exit(1)
         ports[tr] = new
         json.dump(ports, open(lp_path, 'w'), indent=1); os.chmod(lp_path, 0o600)
-        if tr in ('awg', 'stls', 'xhttp'):
-            eng = {'awg': 'awg-engine.json', 'stls': 'stls-engine.json', 'xhttp': 'xray-engine.json'}[tr]
+        if tr in ('awg', 'xhttp'):
+            eng = {'awg': 'awg-engine.json', 'xhttp': 'xray-engine.json'}[tr]
             ep = os.path.join(APP, eng)
             if os.path.exists(ep):
                 c = json.load(open(ep))
                 c['inbounds'][0]['listen_port'] = new
                 json.dump(c, open(ep, 'w'), indent=1); os.chmod(ep, 0o600)
-            unit = {'awg': 'doroga-awg.service', 'stls': 'doroga-stls.service', 'xhttp': 'doroga-xhttp.service'}[tr]
+            unit = {'awg': 'doroga-awg.service', 'xhttp': 'doroga-xhttp.service'}[tr]
             sh(['systemctl', '--user', 'restart', unit], 15)
             st = sh(['systemctl', '--user', 'is-active', unit], 5)
             print(f"engine {eng} listen_port -> {new} | {unit}: {st.stdout.strip()}")
@@ -1336,18 +1259,18 @@ print('cover -> {dom}')
         print("REALITY mux ->", want, "| rebuilding (never-interrupt guard applies)")
         cmd_build(force=True); return
 
-    print("unknown protocol:", proto, "| known: zapret reality awg stls mux"); sys.exit(1)
+    print("unknown protocol:", proto, "| known: zapret reality awg mux"); sys.exit(1)
 
 
 def cmd_restart():
     """Restart core + engines (doroga restart)."""
     sh(['systemctl', '--user', 'restart', 'doroga.service'], 20)
     for unit, cfgf in (('doroga-awg.service', 'awg-engine.json'),
-                        ('doroga-stls.service', 'stls-engine.json')):
+                        ('doroga-xhttp.service', 'xray-engine.json')):
         if os.path.exists(os.path.join(APP, cfgf)):
             sh(['systemctl', '--user', 'restart', unit], 15)
     time.sleep(2)
-    for u in ('doroga', 'doroga-awg', 'doroga-stls'):
+    for u in ('doroga', 'doroga-awg', 'doroga-xhttp'):
         st = sh(['systemctl', '--user', 'is-active', u + '.service'], 5)
         print(f"  {u}: {st.stdout.strip()}")
     print("probe:", probe(8) or "FAILED")
@@ -1365,10 +1288,9 @@ def cmd_menu():
         b, x = '\033[1m', '\033[0m'
         print(f" {b}1{x}) switch tier     {b}5{x}) tun on/off        {b}9{x})  logs (core)")
         print(f" {b}2{x}) test deep        {b}6{x}) update rules/subs {b}10{x}) logs (engines)")
-        print(f" {b}3{x}) start / stop     {b}7{x}) rebuild config    {b}11{x}) device config")
-        print(f" {b}4{x}) strategy         {b}8{x}) health check      {b}12{x}) subscriptions")
-        print(f" {b}                                    {b}13{x}) uninstall")
-        print(f" {b}4{x}) strategy         {b}8{x}) health check      {b}q{x})  quit")
+        print(f" {b}3{x}) start / stop     {b}7{x}) rebuild config    {b}11{x}) subscriptions")
+        print(f" {b}4{x}) strategy         {b}8{x}) health check      {b}12{x}) uninstall")
+        print(f" {b}q{x}) quit             (enter = refresh status)")
         print()
         print("\033[2mselect a number · enter = refresh status · q = quit\033[0m")
         try:
@@ -1402,9 +1324,9 @@ def cmd_menu():
             elif c == '3': cmd_restart()
         elif ch == '4':
             print("\n 1) zapret (presets)   3) awg (junk/padding)   5) mux on/off")
-            print(" 2) reality (sni/fp)   4) stls (fingerprint)   q) back")
+            print(" 2) reality (sni/fp)                        q) back")
             c = input('Choice: ').strip()
-            protos = {'1': 'zapret', '2': 'reality', '3': 'awg', '4': 'stls', '5': 'mux'}
+            protos = {'1': 'zapret', '2': 'reality', '3': 'awg', '5': 'mux'}
             if c in protos:
                 proto = protos[c]
                 argline = input(f'doroga strategy {proto} <params>: ').strip()
@@ -1428,11 +1350,8 @@ def cmd_menu():
             cmd_log(40)
             input('\nenter to continue... ')
         elif ch == '10':
-            subprocess.run(['journalctl', '--user', '-u', 'doroga-awg', '-u', 'doroga-stls',
+            subprocess.run(['journalctl', '--user', '-u', 'doroga-awg', '-u', 'doroga-xhttp',
                              '--no-pager', '-n', '40'])
-            input('\nenter to continue... ')
-        elif ch == '11':
-            cmd_shadowtls_config()
             input('\nenter to continue... ')
         elif ch == '12':
             print(" 1) add subscription    2) list    3) remove")
@@ -1483,7 +1402,7 @@ def main():
     m = {'run': cmd_run, 'status': cmd_status, 'switch': cmd_switch, 'test': cmd_test,
          'log': cmd_log, 'watchdog': cmd_watchdog, 'build': cmd_build, 'update': cmd_update,
          'install': cmd_install, 'tun': cmd_tun,
-         'stop': cmd_stop, 'start': cmd_start, 'restart': cmd_restart, 'shadowtls-config': cmd_shadowtls_config,
+         'stop': cmd_stop, 'start': cmd_start, 'restart': cmd_restart,
          'strategy': cmd_strategy, 'sub': cmd_sub}
     if cmd == 'uninstall':
         cmd_uninstall(purge='--purge' in sys.argv)

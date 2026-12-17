@@ -1,8 +1,8 @@
 # doroga
 
 **Headless VPN stack that survives Russian DPI.** One control plane routes
-your traffic across four transports (REALITY, AmneziaWG, ShadowTLS v3,
-upstream providers), picks whichever works right now, and blocks ads,
+your traffic across three transports (REALITY, AmneziaWG, upstream
+providers), picks whichever works right now, and blocks ads,
 scam, and malware before they reach any app on the machine.
 
 Everything about it is automatic. Block lists update themselves. Subscriptions
@@ -28,8 +28,8 @@ sudo bash ~/.doroga/root-setup.sh
 After that, everything runs as your user:
 
 ```console
-doroga start          # core + AWG engine + ShadowTLS engine
-doroga switch sb      # pick a tier: sb, awg, stls, 4diana, us, de
+doroga start          # core + AWG engine + XHTTP engine
+doroga switch sb      # pick a tier: sb, awg, 4diana, us, de
 doroga status         # selector, tier health, engines
 ```
 
@@ -54,7 +54,7 @@ The main sing-box process classifies every connection:
 Transport selection runs through a selector with per-tier health checks.
 Tiers are **per-transport**, not per-provider: `doroga-sb` (REALITY plus
 every sing-box-protocol node imported from your custom subscriptions),
-`doroga-awg` (AmneziaWG engine), `doroga-stls3` (ShadowTLS engine),
+`doroga-awg` (AmneziaWG engine),
 `auto-diana` and country pools from public subscriptions. Adding a
 subscription with `doroga sub add` auto-classifies its nodes into the
 matching transport tier. zapret is a packet-layer under everything, not a
@@ -62,23 +62,22 @@ selectable tier.
 
 ## The side-kick engines
 
-Two protocols that sing-box 1.14 can't host as urltest members run as their
+Three protocols that sing-box 1.14 can't host as urltest members run as their
 own processes, each exposing a local SOCKS port the main core references:
 
 | Engine | Port | Transport |
 |---|---|---|
 | `doroga-awg.service` | `127.0.0.1:18394` | AmneziaWG → VPS UDP 51820 |
-| `doroga-stls.service` | `127.0.0.1:18395` | ShadowTLS v3 → VPS 9443 |
+| `doroga-xhttp.service` | `127.0.0.1:18396` | XHTTP (xray) → VPS 8443 |
 
 The engines carry **IP-only destinations**: the main core resolves every
 hostname through Quad9 DoH first, because the amnezia-box fork's internal
 DNS resolver is broken. SOCKS v4 enforces that contract by protocol.
 
 > [!NOTE]
-> ShadowTLS is opportunistic under an active DPI window. When Rostelecom
-> drops new TCP handshakes to the VPS, the ShadowTLS tunnel stalls like
-> every other TCP transport: and recovers the moment the window lifts.
-> AWG rides UDP, which the DPI currently leaves alone.
+> ShadowTLS v3 was dropped in v1.6.0: Rostelecom's DPI blocked it on both
+> the blacklisted aeza IP and the clean AlphaVPS IP, proving the block is
+> protocol-level, not IP-reputation. AWG rides UDP, which the DPI leaves alone.
 
 ## Strategy menu
 
@@ -90,7 +89,6 @@ doroga strategy zapret set disorder             # switch strategy
 doroga strategy reality sni www.apple.com       # cover SNI
 doroga strategy reality fingerprint chrome      # uTLS fingerprint
 doroga strategy awg junk 10 1 3                 # junk packet profile
-doroga strategy stls fingerprint safari         # handshake disguise
 doroga strategy mux on                          # REALITY multiplexing (off by default)
 ```
 
@@ -102,7 +100,7 @@ never-interrupt guard.
 ```console
 doroga strategy port list              # what your apps connect to
 doroga strategy port awg 2040          # move any transport's local port
-doroga strategy port mixed 8080        # main socks, AWG engine, ShadowTLS engine
+doroga strategy port mixed 8080        # main socks, AWG engine, XHTTP engine
 ```
 Dependent references (tier members pointing at engine socks) re-wire
 automatically; port collisions are rejected.
@@ -139,7 +137,7 @@ via urltest groups, and the Clash API that doroga's control plane talks to.
 
 **Side-kick engines** (one process per transport sing-box can't speak)
 handle everything that is *protocol*: xray for XHTTP and ML-KEM, the
-amnezia-box fork for AmneziaWG, the amnezia-box fork for ShadowTLS v3.
+amnezia-box fork for AmneziaWG, the amnezia-box fork for ShadowTLS v3 (dropped v1.6.0).
 Each exposes a local SOCKS port (v4, IP-only) that the main core references
 as a plain socks member -- the bridge that lets sing-box route traffic
 through protocols it doesn't natively understand.
@@ -153,7 +151,6 @@ app -> sing-box core (TUN/socks) -> tier selector -> transport
                                                      |-- sing-box: REALITY, ws, etc (native)
                                                      |-- xray engine: XHTTP, ML-KEM (socks)
                                                      |-- AWG engine: AmneziaWG (socks)
-                                                     |-- STLS engine: ShadowTLS (socks)
                                                      \-- direct (RU, unlisted)
 zapret (nfqws) sits at the packet layer for all of the above
 ```
@@ -179,7 +176,7 @@ are one prompt away.
 
 `doroga test` probes every tier and prints per-tier verdicts.
 `journalctl --user -u doroga -f` follows the core. The engines log to their
-own units: `doroga-awg`, `doroga-stls`.
+own units: `doroga-awg`, `doroga-xhttp`.
 
 `~/notes/rostelecom-dpi-research.md` documents the observed DPI behavior
 (which ports get dropped, which get MITM'd, which survived) and the
