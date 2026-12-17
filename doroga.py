@@ -38,7 +38,7 @@ CLI_LINK = os.path.expanduser('~/.local/bin/doroga')
 UNIT_DIR = os.path.expanduser('~/.config/systemd/user')
 BASE = 'http://127.0.0.1:9097'
 SOCKS = 'socks5h://127.0.0.1:20808'
-ORDER = ['doroga-sb', 'doroga-awg', 'doroga-stls3', 'doroga-xhttp', 'auto-diana']
+ORDER = ['doroga-sb', 'doroga-awg', 'doroga-stls3', 'auto-diana']
 TIERS_EXTRA = {'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}
 DIANA_URL = "https://raw.githubusercontent.com/EEvanescence/4Diana/main/Singbox.json"
 
@@ -274,8 +274,7 @@ def cmd_status():
 def cmd_switch(arg):
     tier = arg if arg.startswith('auto-') else {k: v for k, v in
         {'sb': 'doroga-sb', 'awg': 'doroga-awg', 'stls': 'doroga-stls3',
-         'stls3': 'doroga-stls3', 'xhttp': 'doroga-xhttp',
-         'doroga-xhttp': 'doroga-xhttp', '4diana': 'auto-diana',
+         'stls3': 'doroga-stls3',  '4diana': 'auto-diana',
          'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}.items()}.get(arg)
     if not tier:
         print("unknown tier:", arg); sys.exit(1)
@@ -648,7 +647,7 @@ def cmd_build(force=False):
     secret = old.get('experimental', {}).get('clash_api', {}).get('secret') or \
         ''.join(random.choice('abcdef0123456789') for _ in range(24))
     sel = {"type": "selector", "tag": "sel",
-           "outbounds": ["doroga-sb", "doroga-awg", "doroga-stls3", "doroga-xhttp", "auto-diana"] +
+           "outbounds": ["doroga-sb", "doroga-awg", "doroga-stls3", "auto-diana"] +
                         [g['tag'] for g in country_groups],
            "default": "doroga-sb", "interrupt_exist_connections": False}
     # ---------- rule-sets (runetfreedom, local .srs) ----------
