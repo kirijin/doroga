@@ -29,7 +29,7 @@ After that, everything runs as your user:
 
 ```console
 doroga start          # core + AWG engine + ShadowTLS engine
-doroga switch aeza    # pick a tier: aeza, blanc, 4diana, us, de, se, shadowtls
+doroga switch sb      # pick a tier: sb, awg, stls, 4diana, us, de
 doroga status         # selector, tier health, engines
 ```
 

@@ -38,7 +38,7 @@ CLI_LINK = os.path.expanduser('~/.local/bin/doroga')
 UNIT_DIR = os.path.expanduser('~/.config/systemd/user')
 BASE = 'http://127.0.0.1:9097'
 SOCKS = 'socks5h://127.0.0.1:20808'
-ORDER = ['doroga-sb', 'doroga-awg', 'doroga-stls3', 'auto-diana']
+ORDER = ['doroga-sb', 'doroga-awg', 'doroga-stls3', 'auto-diana', 'auto-us', 'auto-de']
 TIERS_EXTRA = {'us': 'auto-us', 'de': 'auto-de', 'se': 'auto-se'}
 DIANA_URL = "https://raw.githubusercontent.com/EEvanescence/4Diana/main/Singbox.json"
 
@@ -349,7 +349,8 @@ def cmd_log(n=30):
 
 def fetch(url, cache, timeout=60):
     try:
-        data = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
+        resp = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout)
+        data = resp.read(10 * 1024 * 1024)  # 10MB cap
         os.makedirs(os.path.dirname(cache), exist_ok=True)
         open(cache, 'wb').write(data)
         return data
@@ -418,7 +419,7 @@ def uri_to_singbox(uri, prefix):
         if t == 'vless':
             o = {"type": "vless", "tag": name, "server": u.hostname, "server_port": port,
                   "uuid": unquote(u.username or '')}
-            if q.get('flow'): o["flow"] = q['flow']
+            if q.get('flow'): o["flow"] = q['flow'].replace('-udp443', '')
             if q.get('security') in ('tls', 'reality'):
                 tls = {"enabled": True, "server_name": q.get('sni') or u.hostname}
                 if q.get('pbk'):
@@ -507,7 +508,7 @@ def cmd_sub(args):
         import urllib.request as _ur
         try:
             req = _ur.Request(url, headers={'User-Agent': 'doroga/1.0'})
-            body = _ur.urlopen(req, timeout=30).read()
+            body = _ur.urlopen(req, timeout=30).read(10 * 1024 * 1024)  # 10MB cap
         except Exception as e:
             print("FAIL: cannot fetch subscription:", str(e)[:100]); sys.exit(1)
         outbs, fmt = detect_and_convert(body, name)
@@ -606,7 +607,7 @@ def cmd_build(force=False):
 
     tiers = [
       {"type": "urltest", "tag": "doroga-sb",
-       "outbounds": ["aeza-reality"] + [o['tag'] for o in custom_subs_nodes],
+       "outbounds": (["aeza-reality"] + [o['tag'] for o in custom_subs_nodes])[:30],
        "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
        "tolerance": 50, "interrupt_exist_connections": False},
       {"type": "urltest", "tag": "auto-diana", "outbounds": [o['tag'] for o in diana_nodes][:30],

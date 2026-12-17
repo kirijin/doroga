@@ -1,0 +1,154 @@
+"""Tests for doroga's pure functions: URI parser, format converter, detection.
+Run: python3 ~/.doroga/test_doroga.py"""
+import json, os, sys, unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+os.environ.setdefault('HOME', os.path.dirname(os.path.abspath(__file__)))
+# prevent _hosts() from exiting on missing hosts.json during import
+hosts_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hosts.json')
+if not os.path.exists(hosts_path):
+    open(hosts_path, 'w').write('{"vps": "127.0.0.1"}')
+
+import doroga
+
+
+class TestUriToSingbox(unittest.TestCase):
+    def test_vless_reality(self):
+        uri = ("vless://test-uuid@1.2.3.4:443?encryption=none&flow=xtls-rprx-vision"
+               "&security=reality&sni=example.com&fp=chrome&pbk=PUBKEY&sid=ABCD"
+               "#TestNode")
+        result = doroga.uri_to_singbox(uri, "test")
+        self.assertEqual(result["type"], "vless")
+        self.assertEqual(result["server"], "1.2.3.4")
+        self.assertEqual(result["server_port"], 443)
+        self.assertEqual(result["uuid"], "test-uuid")
+        self.assertEqual(result["flow"], "xtls-rprx-vision")
+        self.assertTrue(result["tls"]["reality"]["enabled"])
+        self.assertEqual(result["tls"]["reality"]["public_key"], "PUBKEY")
+        self.assertEqual(result["tls"]["utls"]["fingerprint"], "chrome")
+
+    def test_vless_tls_no_reality(self):
+        uri = "vless://uuid@host.com:443?encryption=none&security=tls&sni=example.com#Node"
+        result = doroga.uri_to_singbox(uri, "test")
+        self.assertEqual(result["type"], "vless")
+        self.assertTrue(result["tls"]["enabled"])
+        self.assertNotIn("reality", result.get("tls", {}))
+
+    def test_trojan(self):
+        uri = "trojan://password@host.com:443?sni=example.com#TrojanNode"
+        result = doroga.uri_to_singbox(uri, "test")
+        self.assertEqual(result["type"], "trojan")
+        self.assertEqual(result["password"], "password")
+        self.assertTrue(result["tls"]["enabled"])
+
+    def test_ss(self):
+        uri = "ss#ss-node"
+        # ss URIs need base64 userinfo; use a known pair
+        import base64
+        userinfo = base64.b64encode(b"aes-128-gcm:secret").decode()
+        uri = f"ss://{userinfo}@1.2.3.4:8388#SSNode"
+        result = doroga.uri_to_singbox(uri, "test")
+        self.assertEqual(result["type"], "shadowsocks")
+        self.assertEqual(result["method"], "aes-128-gcm")
+
+    def test_unknown_scheme_returns_none(self):
+        result = doroga.uri_to_singbox("http://example.com", "test")
+        self.assertIsNone(result)
+
+    def test_flow_udp443_stripped(self):
+        uri = ("vless://uuid@1.2.3.4:443?encryption=none&flow=xtls-rprx-vision-udp443"
+               "&security=reality&sni=example.com&pbk=KEY&sid=SID#Node")
+        result = doroga.uri_to_singbox(uri, "test")
+        self.assertEqual(result["flow"], "xtls-rprx-vision")
+
+
+class TestDetectAndConvert(unittest.TestCase):
+    def test_singbox_json(self):
+        body = json.dumps({"outbounds": [
+            {"type": "vless", "tag": "node1", "server": "1.2.3.4", "server_port": 443,
+             "uuid": "test", "tls": {"enabled": True}}]}).encode()
+        nodes, fmt = doroga.detect_and_convert(body, "sub")
+        self.assertEqual(fmt, "singbox")
+        self.assertEqual(len(nodes), 1)
+        self.assertTrue(nodes[0]["tag"].startswith("sub-"))
+
+    def test_clash_yaml(self):
+        body = b"""proxies:
+  - name: test-node
+    type: vless
+    server: 1.2.3.4
+    port: 443
+    uuid: test-uuid
+    tls: true
+    servername: example.com
+    reality-opts:
+      public-key: PUBKEY
+      short-id: ABCD
+    client-fingerprint: chrome
+"""
+        nodes, fmt = doroga.detect_and_convert(body, "sub")
+        self.assertEqual(fmt, "clash")
+        self.assertEqual(len(nodes), 1)
+        self.assertEqual(nodes[0]["type"], "vless")
+        self.assertTrue(nodes[0]["tls"]["reality"]["enabled"])
+        self.assertTrue(nodes[0]["tls"]["utls"]["enabled"])
+
+    def test_base64_uri_list(self):
+        import base64
+        uris = "vless://uuid@1.2.3.4:443?encryption=none&security=tls&sni=example.com#Node1"
+        encoded = base64.b64encode(uris.encode()).decode()
+        nodes, fmt = doroga.detect_and_convert(encoded.encode(), "sub")
+        self.assertEqual(fmt, "uri+b64")
+        self.assertEqual(len(nodes), 1)
+
+    def test_empty_body(self):
+        nodes, fmt = doroga.detect_and_convert(b"", "test")
+        self.assertEqual(fmt, "empty")
+        self.assertEqual(nodes, [])
+
+    def test_garbage_body(self):
+        nodes, fmt = doroga.detect_and_convert(b"this is not a subscription", "test")
+        self.assertEqual(fmt, "unknown")
+        self.assertEqual(nodes, [])
+
+
+class TestClashConverter(unittest.TestCase):
+    def test_reality_forces_utls(self):
+        p = {"name": "test", "type": "vless", "server": "1.2.3.4", "port": 443,
+             "uuid": "uuid", "tls": True, "servername": "example.com",
+             "reality-opts": {"public-key": "PUBKEY", "short-id": "SID"}}
+        # no client-fingerprint in the clash node
+        result = doroga.clash_to_singbox(p, "test")
+        self.assertTrue(result["tls"]["utls"]["enabled"])
+        self.assertEqual(result["tls"]["utls"]["fingerprint"], "chrome")
+
+    def test_flow_udp443_normalized(self):
+        p = {"name": "test", "type": "vless", "server": "1.2.3.4", "port": 443,
+             "uuid": "uuid", "flow": "xtls-rprx-vision-udp443", "tls": True,
+             "servername": "example.com"}
+        result = doroga.clash_to_singbox(p, "test")
+        self.assertEqual(result["flow"], "xtls-rprx-vision")
+
+    def test_ss_node(self):
+        p = {"name": "ss-node", "type": "ss", "server": "1.2.3.4", "port": 8388,
+             "cipher": "aes-256-gcm", "password": "secret"}
+        result = doroga.clash_to_singbox(p, "test")
+        self.assertEqual(result["type"], "shadowsocks")
+        self.assertEqual(result["method"], "aes-256-gcm")
+
+    def test_unsupported_type_returns_none(self):
+        p = {"name": "x", "type": "hysteria2", "server": "1.2.3.4", "port": 443}
+        result = doroga.clash_to_singbox(p, "test")
+        self.assertIsNone(result)
+
+
+class TestPortMap(unittest.TestCase):
+    def test_defaults(self):
+        ports = doroga._local_ports()
+        self.assertEqual(ports["mixed"], 20808)
+        self.assertEqual(ports["awg"], 18394)
+        self.assertEqual(ports["stls"], 18395)
+
+
+if __name__ == "__main__":
+    unittest.main()
