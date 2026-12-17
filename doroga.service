@@ -1,5 +1,5 @@
 [Unit]
-Description=doroga — headless VPN (aeza > blanc > 4diana)
+Description=doroga — headless VPN (sb > awg > diana)
 
 [Service]
 ExecStart=%h/.doroga/bin/sing-box run -c %h/.doroga/config.json
