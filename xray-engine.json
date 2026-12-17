@@ -1,0 +1,65 @@
+{
+ "log": {
+  "loglevel": "warning"
+ },
+ "inbounds": [
+  {
+   "tag": "socks-in",
+   "port": 18396,
+   "listen": "127.0.0.1",
+   "protocol": "socks",
+   "settings": {
+    "auth": "noauth",
+    "udp": true
+   }
+  }
+ ],
+ "outbounds": [
+  {
+   "tag": "xhttp-out",
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "203.0.113.20",
+      "port": 8450,
+      "users": [
+       {
+        "id": "8c64f901-8f3e-426e-a66b-f59e52d816e4",
+        "flow": "",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "doroga.cache-node.online",
+     "allowInsecure": false
+    },
+    "xhttpSettings": {
+     "path": "/doroga-xhttp",
+     "mode": "auto"
+    }
+   }
+  },
+  {
+   "tag": "direct",
+   "protocol": "freedom"
+  }
+ ],
+ "routing": {
+  "rules": [
+   {
+    "ip": [
+     "203.0.113.20"
+    ],
+    "outboundTag": "direct",
+    "type": "field"
+   }
+  ]
+ }
+}
