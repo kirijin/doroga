@@ -359,8 +359,11 @@ def fetch(url, cache, timeout=60):
         resp = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout)
         data = resp.read(10 * 1024 * 1024)  # 10MB cap
         os.makedirs(os.path.dirname(cache), exist_ok=True)
-        open(cache, 'wb').write(data)
-        os.chmod(cache, 0o600)
+        _tmp = f"{cache}.{os.getpid()}.tmp"
+        with open(_tmp, 'wb') as f:
+            f.write(data)
+        os.chmod(_tmp, 0o600)
+        os.replace(_tmp, cache)
         return data
     except Exception as e:
         print(f"WARN: fetch failed ({e}); using cache {cache}")
@@ -757,9 +760,13 @@ def cmd_build(force=False):
     for o in cfg['outbounds']:
         if o and o.get('tag') == 'aeza-reality' and os.path.exists(os.path.join(APP, 'bind_interface')):
             o['bind_interface'] = open(os.path.join(APP, 'bind_interface')).read().strip()
-    tmp_conf = CONF + '.tmp'
+    tmp_conf = f"{CONF}.{os.getpid()}.tmp"
     json.dump(cfg, open(tmp_conf, 'w'), indent=1)
     os.chmod(tmp_conf, 0o600)
+    if not os.path.exists(STAGED_BIN) and not os.path.exists(BIN):
+        print("FATAL: no core binary at", BIN)
+        print("fetch it first:  doroga update    (or re-run the installer)")
+        sys.exit(1)
     check_bin = STAGED_BIN if os.path.exists(STAGED_BIN) else BIN
     r = sh([check_bin, 'check', '-c', tmp_conf], 30)
     print("check rc:", r.returncode, f"(via {'staged fork' if check_bin == STAGED_BIN else 'current'} core)")
@@ -897,7 +904,8 @@ def cmd_update():
     m = re.search(r'sing-box version (\S+)', r.stdout)
     if m: cur = m.group(1)
     if not cur or cur == 'unknown':
-        print("core: version unknown (fork/local build?) - core auto-update skipped")
+        print("core: fork build (version unknown) - upstream auto-update SKIPPED by design")
+        print("  (the shipped core is the amnezia-box fork: AWG-capable; upstream sing-box has no AWG)")
         if changed and not working():
             subprocess.run(['systemctl', '--user', 'try-restart', 'doroga.service'])
             print("tunnel dead: doroga restarted for updated rule-sets")

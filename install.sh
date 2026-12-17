@@ -32,7 +32,7 @@ curl -fsSL "$URL" -o "$TMP/doroga.tar.gz" || die "download failed; check the rel
 tar -xzf "$TMP/doroga.tar.gz" -C "$TMP"
 
 # --- deploy scripts and units (never overwrites secrets/configs if re-running) ---
-mkdir -p "$APP" "$HOME/.config/systemd/user"
+mkdir -p "$APP/bin" "$HOME/.config/systemd/user"
 for f in doroga.py root-setup.sh zapret.service zapret-ipset; do
     [ -f "$TMP/$f" ] && install -m 644 "$TMP/$f" "$APP/$f"
 done
@@ -40,6 +40,24 @@ chmod +x "$APP/doroga.py" "$APP/root-setup.sh" 2>/dev/null || true
 install -m 644 "$TMP/doroga.service" "$HOME/.config/systemd/user/doroga.service"
 ln -sf "$APP/doroga.py" "$HOME/.local/bin/doroga" 2>/dev/null || {
     mkdir -p "$HOME/.local/bin"; ln -sf "$APP/doroga.py" "$HOME/.local/bin/doroga"; }
+
+# --- core binaries: fetch from the release assets (never overwrite existing) ---
+FETCH_BIN() {  # $1=name  $2=exec flag
+    if [ -x "$APP/bin/$1" ]; then
+        say "core binary present: $1 (keeping existing)"
+    else
+        say "fetching core binary: $1"
+        BURL="$REPO/releases/download/$TAG/$1-linux-amd64"
+        curl -fsSL "$BURL" -o "$APP/bin/$1.part" || { say "FAIL: cannot fetch $1 from $BURL"; rm -f "$APP/bin/$1.part"; return 1; }
+        mv "$APP/bin/$1.part" "$APP/bin/$1"
+        chmod $2 "$APP/bin/$1"
+        say "  $1: $(wc -c < "$APP/bin/$1") bytes"
+    fi
+    return 0
+}
+FETCH_BIN sing-box 755
+FETCH_BIN xray 755
+FETCH_BIN nfqws 755
 
 # --- deployment config: VPS IP (hosts.json, never committed) ---
 if [ ! -f "$APP/hosts.json" ]; then
@@ -103,4 +121,4 @@ say "on-demand extras (not installed by default):"
 say "  - AWG:   re-run installer with DOROGA_AWG=1, then provision awg-engine.json"
 say "  - zapret: sudo bash $APP/root-setup.sh --zapret   (strictly manual, DPI-only)"
 say ""
-say "the binary is fetched on first build; see the README for the tiers and the strategy menu."
+say "core binaries are fetched above; see the README for the tiers and the strategy menu."

@@ -1,5 +1,25 @@
 # doroga changelog
 
+## v1.8.4 — provisioning + concurrency audit (2026-12-17)
+
+- C1 (Critical): fresh installs could NOT build — install.sh claimed
+  "the binary is fetched on first build" but nothing fetched the core.
+  Fixed: FETCH_BIN step downloads sing-box/xray/nfqws from the release
+  assets (atomic .part + mv, keeps existing). Verified end-to-end:
+  one-liner lands all three binaries + units in a scratch HOME.
+- C2 (latent): cmd_update tracked upstream sing-box; the amnezia fork's
+  "unknown" version string accidentally blocked an AWG-killing swap.
+  The skip message now says explicitly: fork build, upstream update
+  skipped BY DESIGN (upstream sing-box has no AWG).
+- A1: config check used a shared tmp name (CONF+'.tmp') — a timer build
+  racing a manual `build force` could check/replace each other's tmp.
+  Now pid-unique. fetch() cache writes are atomic (tmp+replace) too.
+- F3: missing core binary now fails with an actionable message
+  ("fetch it first: doroga update / re-run the installer") instead of
+  a FileNotFoundError traceback.
+- H1: stale sing-box.bak (67MB) removed; install.sh's final message
+  corrected.
+
 ## v1.8.3 — failure-mode sweep (2026-12-17)
 
 - S1: config write-before-check fixed — sing-box check now runs on the
