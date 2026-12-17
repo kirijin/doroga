@@ -14,10 +14,7 @@ awg-client1.conf
 # secrets added in the release pass — never commit these
 config.json
 aeza_params.json
-shadowtls_pass
-stls-engine.json
 awg-engine.json
-shadowtls-client.json
 routing_mode
 tun_enabled
 libs/

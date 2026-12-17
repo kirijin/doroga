@@ -144,10 +144,14 @@ class TestClashConverter(unittest.TestCase):
 
 class TestPortMap(unittest.TestCase):
     def test_defaults(self):
-        ports = doroga._local_ports()
+        import unittest.mock as _mock
+        # hermetic: ignore any on-disk local_ports.json
+        with _mock.patch('os.path.exists', return_value=False):
+            ports = doroga._local_ports()
         self.assertEqual(ports["mixed"], 20808)
         self.assertEqual(ports["awg"], 18394)
-        self.assertEqual(ports["stls"], 18395)
+        self.assertEqual(ports["xhttp"], 18396)
+        self.assertNotIn("stls", ports)
 
 
 if __name__ == "__main__":

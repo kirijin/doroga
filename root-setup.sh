@@ -22,40 +22,44 @@ else
     echo "  caps set: $(getcap "$APP/bin/sing-box")"
 fi
 
-# --- 2. nfqws binary (zapret userspace DPI engine) ---
-echo "--- 2. nfqws binary ---"
-if [ -x /usr/local/bin/nfqws ]; then
-    echo "  nfqws already installed: $(/usr/local/bin/nfqws --help 2>&1 | head -1 | cut -c1-60)"
-else
-    if [ -f "$APP/bin/nfqws" ]; then
-        install -m 755 "$APP/bin/nfqws" /usr/local/bin/nfqws
-        echo "  nfqws installed from the app dir"
-    else
-        echo "  FAIL: no nfqws binary at $APP/bin/nfqws (stage it first)"; FAILS=$((FAILS+1))
-    fi
-    cp "$APP/zapret.service" /etc/systemd/system/zapret.service 2>/dev/null || true
-fi
+# --- 2. nfqws wrapper (resolves binary+libs from the doroga dir) ---
+echo "--- 2. nfqws wrapper ---"
+cat > /usr/local/bin/doroga-nfqws <<WRAPPER
+#!/bin/bash
+# doroga nfqws wrapper - resolves paths from the actual filesystem
+for base in /home /var/home; do
+    [ -d "\$base" ] || continue
+    for d in "\$base"/*/; do
+        DOROGA="\${d}.doroga"
+        [ -f "\$DOROGA/bin/nfqws" ] && [ -f "\$DOROGA/libs/libnetfilter_queue.so.1" ] && {
+            export LD_LIBRARY_PATH="\$DOROGA/libs"
+            exec "\$DOROGA/bin/nfqws" "\$@"
+        }
+    done
+done
+echo "doroga nfqws not found" >&2
+exit 1
+WRAPPER
+chmod 755 /usr/local/bin/doroga-nfqws
+echo "  wrapper installed: /usr/local/bin/doroga-nfqws"
 
-# --- 2b. runtime libs for nfqws (Fedora-native, no package install) ---
-echo "--- 2b. runtime libs ---"
-install -m 644 "$APP"/libs/libnetfilter_queue.so.1* /usr/local/lib/
-install -m 644 "$APP"/libs/libnfnetlink.so.0* /usr/local/lib/
-install -m 644 "$APP"/libs/libmnl.so.0* /usr/local/lib/
-ldconfig
-echo "  libs installed to /usr/local/lib + ldconfig"
+# --- 2b. ipset file (VPS IPs the desync applies to) ---
+echo "--- 2b. ipset file ---"
+install -m 644 "$APP/zapret-ipset" /usr/local/bin/doroga-ipset
+echo "  ipset installed: /usr/local/bin/doroga-ipset ($(wc -l < "$APP/zapret-ipset") IPs)"
 
 # --- 3. zapret service (iptables NFQUEUE redirect + nfqws daemon) ---
 echo "--- 3. zapret service ---"
+install -m 644 "$APP/zapret.service" /etc/systemd/system/zapret.service
+systemctl daemon-reload
 if systemctl is-enabled zapret 2>/dev/null | grep -q enabled; then
     echo "  zapret service already enabled"
 else
-    mkdir -p /var/lib/zapret
-    install -m 644 "$APP/zapret-ipset" /var/lib/zapret/ipset
-    systemctl daemon-reload
-    systemctl enable --now zapret
-    sleep 2
-    echo "  zapret: $(systemctl is-active zapret)"
+    systemctl enable zapret
 fi
+systemctl restart zapret
+sleep 2
+echo "  zapret: $(systemctl is-active zapret)"
 
 # --- 4. verify ---
 echo "--- 4. verification ---"
