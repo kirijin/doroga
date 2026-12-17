@@ -1367,6 +1367,7 @@ def cmd_menu():
         print(f" {b}2{x}) test deep        {b}6{x}) update rules/subs {b}10{x}) logs (engines)")
         print(f" {b}3{x}) start / stop     {b}7{x}) rebuild config    {b}11{x}) device config")
         print(f" {b}4{x}) strategy         {b}8{x}) health check      {b}12{x}) subscriptions")
+        print(f" {b}                                    {b}13{x}) uninstall")
         print(f" {b}4{x}) strategy         {b}8{x}) health check      {b}q{x})  quit")
         print()
         print("\033[2mselect a number · enter = refresh status · q = quit\033[0m")
@@ -1445,12 +1446,22 @@ def cmd_menu():
                 name = input('tier name to remove: ').strip()
                 if name: cmd_sub(['remove', name])
             input('\nenter to continue... ')
+        elif ch == '13':
+            print("This will stop and remove doroga services, configs and binaries.")
+            print("Add --purge to also delete all private data (keys, subscriptions, cache).")
+            confirm = input('type "uninstall" to confirm: ').strip()
+            if confirm == 'uninstall':
+                purge = input('purge private data too? [y/N]: ').strip().lower() == 'y'
+                cmd_uninstall(purge=purge)
+            else:
+                print("aborted")
+            input('\nenter to continue... ')
         elif ch in ('q', 'Q'):
             return
         elif ch == '':
             continue  # documented default: refresh status
         else:
-            print(" 1-12 or q only")
+            print(" 1-13 or q only")
             input('\nenter to continue... ')
 
 def api_proxy(tag):
