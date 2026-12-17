@@ -154,5 +154,39 @@ class TestPortMap(unittest.TestCase):
         self.assertNotIn("stls", ports)
 
 
+class TestAtomicWrite(unittest.TestCase):
+    """Q2 from the BMad audit: state files must never truncate on crash."""
+
+    def test_atomic_write_lands_and_perms(self):
+        import tempfile, os as _os
+        with tempfile.TemporaryDirectory() as td:
+            target = _os.path.join(td, 'state.json')
+            doroga._atomic_write(target, '{"a": 1}')
+            self.assertEqual(open(target).read(), '{"a": 1}')
+            self.assertEqual(_os.stat(target).st_mode & 0o777, 0o600)
+            # re-write leaves file intact (no .staged leftover)
+            doroga._atomic_write(target, '{"a": 2}')
+            self.assertEqual(open(target).read(), '{"a": 2}')
+            self.assertFalse(_os.path.exists(target + '.staged'))
+
+
+class TestBuildTierOrder(unittest.TestCase):
+    """M3: tier inserts must stay [sb, awg, xhttp, diana+] with country append."""
+
+    def test_tier_insert_indexes(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
+        self.assertIn('tiers.insert(1, {"type": "urltest", "tag": "doroga-awg"', src)
+        self.assertIn('tiers.insert(2, {"type": "urltest", "tag": "doroga-xhttp"', src)
+        self.assertIn('country_groups.append', src)
+
+
+class TestFetchCap(unittest.TestCase):
+    """M5: all external reads must be size-capped (Q1-fix regression pin)."""
+
+    def test_cap_literals_present(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
+        self.assertGreaterEqual(src.count('10 * 1024 * 1024'), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
