@@ -1,5 +1,22 @@
 # doroga changelog
 
+## v1.8.22 — arbitrary remote ports (2026-12-18)
+
+- reality-direct targets are now (server,port) PAIRS derived from ALL
+  reality-enabled outbounds in config.json and xray-engine.json — any
+  server, any port the remote assigns. No hardcoded ports, no single-
+  server assumption.
+- NEW override file ~/.doroga/doroga-reality-ports: one line per
+  target, bare PORT (assumed the install VPS) or IP,PORT — covers
+  ports not yet in any built config (e.g. remote assigned before
+  `doroga build`).
+- NEW `doroga reality-direct refresh`: sudo restarts the unit so
+  rule changes apply without a reboot. Fixed a real heredoc bug
+  found by the VM: backticks in a comment inside the generation
+  heredoc executed as command substitution (`port: command not
+  found`).
+- Tests 57 -> 58 (arbitrary-ports semantics; heredoc wellformedness).
+
 ## v1.8.21 — reality-direct heredoc fix (2026-12-18)
 
 - v1.8.20's generated /usr/local/bin/doroga-reality-direct.sh was

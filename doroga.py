@@ -24,7 +24,7 @@ Subcommands:
   sub add|list|remove     custom subscription registry
   zapret status|install|on|off   lifecycles the (manual-only) desync service
   awg status|install|on|off      lifecycles the (on-demand) AWG engine
-  reality-direct status|install|remove  REALITY direct unit (root-setup core)
+  reality-direct status|install|remove|refresh  REALITY direct unit (root-setup core)
 """
 import base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
 import urllib.error
@@ -1435,7 +1435,16 @@ def cmd_reality_direct(args):
         sh(sudo + ['disable', '--now', 'doroga-reality-direct'], 30)
         print("reality-direct: removed (unit disabled)")
         return
-    print("usage: doroga reality-direct status|install|remove"); sys.exit(1)
+    if act == 'refresh':
+        # re-derive targets from the CURRENT built configs (ports may have
+        # changed on the remote since the last unit start) without reboot.
+        sudo = ['sudo', 'systemctl']
+        sh(sudo + ['restart', 'doroga-reality-direct'], 30)
+        st = sh(['systemctl', 'is-active', 'doroga-reality-direct'], 5).stdout.strip()
+        r = sh(['/usr/sbin/nft', 'list', 'chain', 'ip', 'doroga_reality_direct', 'output'], 5)
+        print("reality-direct refreshed:", st, "| rules:", r.stdout.count('dport'))
+        return
+    print("usage: doroga reality-direct status|install|remove|refresh"); sys.exit(1)
 
 
 def cmd_awg(args):
