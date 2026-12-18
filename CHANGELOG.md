@@ -1,5 +1,14 @@
 # doroga changelog
 
+## v1.8.25 — legacy-unit migration (2026-12-18)
+
+- root-setup now retires the pre-v1.8.24 hand-built unit name
+  doroga-alpha-bypass (unit file, enablement, nft table) AFTER the
+  doroga-reality-direct table is live — hosts migrating from the
+  hand-built era keep REALITY protection continuous (no window where
+  tunnel capture could hairpin new handshakes).
+- Tests 68 -> 69 (migration-order pin).
+
 ## v1.8.24 — six-role audit (2026-12-18)
 
 Roles: meticulous engineer, strict auditor, vicious hacker, creeping

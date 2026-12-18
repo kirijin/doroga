@@ -122,6 +122,18 @@ systemctl restart doroga-reality-direct
 sleep 1
 echo "  direct: $(systemctl is-active doroga-reality-direct) ($(nft list chain ip doroga_reality_direct output 2>/dev/null | grep -c 'dport') rules)"
 
+# --- 1c. retire the pre-v1.8.24 unit name (doroga-alpha-bypass) ---
+# The REALITY-direct table above is already live, so removing the legacy
+# unit now keeps protection continuous (old table dies, new table rules).
+if systemctl list-unit-files doroga-alpha-bypass.service 2>/dev/null | grep -q doroga-alpha-bypass; then
+    echo "--- 1c. retiring legacy doroga-alpha-bypass unit ---"
+    systemctl disable --now doroga-alpha-bypass 2>/dev/null || true
+    rm -f /etc/systemd/system/doroga-alpha-bypass.service
+    systemctl daemon-reload
+    /usr/sbin/nft delete table ip doroga_alpha_bypass 2>/dev/null || true
+    echo "  legacy unit removed (doroga-reality-direct is the replacement)"
+fi
+
 if [ "$WANT_ZAPRET" = "0" ]; then
     echo ""
     echo "=== core done: TUN caps + REALITY bypass ==="
