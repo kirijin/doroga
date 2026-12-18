@@ -1,5 +1,26 @@
 # doroga changelog
 
+## v1.8.20 — provider-agnostic build (2026-12-18)
+
+- REMOVED all provider-specific surface: the aeza static REALITY node,
+  aeza_params.json / aeza_identity.json, `strategy reality sni|port|
+  fingerprint` and `strategy mux on|off` write paths, the install UUID
+  prompt, and the aeza tag names (aeza-reality/aeza-awg/aeza-xhttp).
+  Identity and tuning now travel with each imported subscription link
+  (`doroga sub add <vless://...>`); engine socks members are generic
+  (vps-awg / vps-xhttp); bind-interface matches VPS outbounds by server,
+  not by provider tag.
+- RENAMED doroga-alpha-bypass.service -> doroga-reality-direct.service:
+  provider-neutral name; the nft script derives the REALITY ports from
+  the built config (reality outbound server_ports) with the standard
+  8443/8444 as the pre-build fallback; VPS IP still from hosts.json.
+- zapret-ipset is now GENERATED at root-setup from the current VPS
+  (+ user extras), never shipped with provider IPs.
+- Installer no longer prompts for a client UUID: the product assumes
+  nothing about any provider; nodes come in via subscriptions.
+- Tests 54 -> 56 (provider-neutrality now enforced across doroga.py,
+  root-setup.sh, install.sh, the unit; strategy-reality-removed guard).
+
 ## v1.8.19 — production REALITY bypass + zapret lane fix (2026-12-18)
 
 - NEW doroga-alpha-bypass.service (installed by DEFAULT in root-setup):
