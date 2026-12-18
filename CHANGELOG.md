@@ -1,5 +1,12 @@
 # doroga changelog
 
+## v1.8.9 — B1 completion (2026-12-18)
+
+- cmd_strategy port block read local_ports.json directly, bypassing
+  the v1.8.8 guarded helper — truncated file still tracebacked.
+  Now resolves via _local_ports(); regression test asserts the
+  direct read is gone. Caught by the as-shipped gate, not the suite.
+
 ## v1.8.8 — BMad round 3: corrupt state + auth + interrupts (2026-12-18)
 
 - B1 local_ports.json: guarded read (defaults + WARN on corrupt),
