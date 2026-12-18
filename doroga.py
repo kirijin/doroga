@@ -24,7 +24,7 @@ Subcommands:
   sub add|list|remove     custom subscription registry
   zapret status|install|on|off   lifecycles the (manual-only) desync service
   awg status|install|on|off      lifecycles the (on-demand) AWG engine
-  bypass status|install|remove   REALITY direct-bypass unit (root-setup core)
+  reality-direct status|install|remove  REALITY direct unit (root-setup core)
 """
 import base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
 import urllib.error
@@ -590,24 +590,9 @@ def cmd_build(force=False):
     os.makedirs(RULES, exist_ok=True)
     _lp = _local_ports()
     """force=True applies immediately even with a working connection (explicit user action)."""
-    # ---------- aeza REALITY node (static identity from aeza_params.json) ----------
-    aeza, _sp = None, {}
-    aeza_params_p = os.path.join(APP, 'aeza_params.json')
-    if os.path.exists(aeza_params_p):
-        _sp = json.load(open(aeza_params_p))
-        uuid = json.load(open(os.path.join(APP, 'aeza_identity.json')))['uuid']
-        aeza = {"type": "vless", "tag": "aeza-reality", "server": VPS_IP,
-                "server_port": _sp.get('port', 8443), "uuid": uuid, "flow": "xtls-rprx-vision",
-                "tls": {"enabled": True, "server_name": _sp.get('sni', 'www.nvidia.com'),
-                         "utls": {"enabled": True, "fingerprint": _sp.get('fingerprint', 'firefox')},
-                         "reality": {"enabled": True, "public_key": _sp['pub'],
-                                      "short_id": _sp['sids'][0]}}}
-        if _sp.get('mux'):
-            aeza["multiplex"] = {"enabled": True, "protocol": "h2mux", "max_connections": 4,
-                                  "padding": True}
-    else:
-        print("WARN: no aeza_params.json - aeza-reality tier skipped")
-
+    # base tier members = custom subscriptions only (provider-agnostic:
+    # any provider's nodes come in via `doroga sub add <link>`, never
+    # from provider-specific code or config files)
     custom_subs_nodes = []
     _cs_reg = []
     _cs_path = os.path.join(APP, 'custom_subs.json')
@@ -623,9 +608,9 @@ def cmd_build(force=False):
         custom_subs_nodes.extend(outbs)
         print(f"custom sub '{cs['name']}': {len(outbs)} outbounds ({fmt}) -> merged into doroga-sb")
     awg_engine = os.path.join(APP, 'awg-engine.json')
-    awg_socks_member = {"type": "socks", "tag": "aeza-awg", "server": "127.0.0.1",
-                         "server_port": _lp["awg"], "version": "4",
-                         "domain_resolver": "remote-doh"} if os.path.exists(awg_engine) else None
+    vps_awg_member = {"type": "socks", "tag": "vps-awg", "server": "127.0.0.1",
+                       "server_port": _lp["awg"], "version": "4",
+                       "domain_resolver": "remote-doh"} if os.path.exists(awg_engine) else None
     try:
         diana_raw = fetch(DIANA_URL, os.path.join(APP, 'cache_diana.json')).decode()
         sub = json.loads(diana_raw)
@@ -643,28 +628,28 @@ def cmd_build(force=False):
         o['tag'] = '4D: ' + o.get('tag', '')[:40]
         diana_nodes.append(o)
 
-    aeza_xhttp = None
-    if _sp.get('uuid_xhttp') and os.path.exists(os.path.join(APP, 'xray-engine.json')):
-        aeza_xhttp = {"type": "socks", "tag": "aeza-xhttp", "server": "127.0.0.1",
+    vps_xhttp = None
+    if os.path.exists(os.path.join(APP, 'xray-engine.json')):
+        vps_xhttp = {"type": "socks", "tag": "vps-xhttp", "server": "127.0.0.1",
                        "server_port": _lp["xhttp"], "version": "4",
                        "domain_resolver": "remote-doh"}
 
     tiers = [
       {"type": "urltest", "tag": "doroga-sb",
-       "outbounds": (["aeza-reality"] + [o['tag'] for o in custom_subs_nodes])[:30],
+       "outbounds": [o['tag'] for o in custom_subs_nodes][:30],
        "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
        "tolerance": 50, "interrupt_exist_connections": False},
       {"type": "urltest", "tag": "auto-diana", "outbounds": [o['tag'] for o in diana_nodes][:30],
        "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
        "tolerance": 50, "interrupt_exist_connections": False},
     ]
-    if awg_socks_member:
-        tiers.insert(1, {"type": "urltest", "tag": "doroga-awg", "outbounds": ["aeza-awg"],
+    if vps_awg_member:
+        tiers.insert(1, {"type": "urltest", "tag": "doroga-awg", "outbounds": ["vps-awg"],
            "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
            "tolerance": 50, "interrupt_exist_connections": False})
-    if aeza_xhttp:
+    if vps_xhttp:
         tiers.insert(2, {"type": "urltest", "tag": "doroga-xhttp",
-           "outbounds": ["aeza-xhttp"],
+           "outbounds": ["vps-xhttp"],
            "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
            "tolerance": 50, "interrupt_exist_connections": False})
     all_nodes = diana_nodes + custom_subs_nodes
@@ -792,7 +777,7 @@ def cmd_build(force=False):
         "final": dns_final},
       "inbounds": inbounds,
       "endpoints": [],
-      "outbounds": ([o for o in [aeza] if o] + ([awg_socks_member] if awg_socks_member else []) + ([aeza_xhttp] if aeza_xhttp else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
+      "outbounds": (([vps_awg_member] if vps_awg_member else []) + ([vps_xhttp] if vps_xhttp else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
         {"type": "direct", "tag": "direct"}, {"type": "block", "tag": "blocked"}]),
       "route": {"default_domain_resolver": "remote-doh",
         "rule_set": rule_set_defs,
@@ -803,7 +788,9 @@ def cmd_build(force=False):
         "final": route_final},
     }
     for o in cfg['outbounds']:
-        if o and o.get('tag') == 'aeza-reality' and os.path.exists(os.path.join(APP, 'bind_interface')):
+        # bind_interface (when configured) applies to the VPS outbound(s) —
+        # provider-agnostic: matched by server, not by provider tag.
+        if o and o.get('server') == VPS_IP and os.path.exists(os.path.join(APP, 'bind_interface')):
             o['bind_interface'] = open(os.path.join(APP, 'bind_interface')).read().strip()
     tmp_conf = f"{CONF}.{os.getpid()}.tmp"
     json.dump(cfg, open(tmp_conf, 'w'), indent=1)
@@ -881,7 +868,7 @@ def cmd_watchdog():
                 print(f"recovered: returned to doroga-sb (exit {ip2})")
             else:
                 api('/proxies/sel', 'PUT', {"name": cur})
-                print(f"aeza still blocked; stayed on {cur} (exit {ip})")
+                print(f"VPS tier still blocked; stayed on {cur} (exit {ip})")
         else:
             print(f"ok: {cur} exit {ip}")
     else:
@@ -1221,9 +1208,8 @@ def cmd_start():
 def cmd_strategy(args):
     """Per-protocol manipulation: doroga strategy <protocol> <param> [values...]
     zapret:   list | set <preset>           (presets: default|fake|disorder|split|ttl)
-    reality:  sni <domain> | fingerprint <chrome|firefox|safari|ios|random|none>
+    reality:  (per-link since v1.8.20 — tune sni/fp via the subscription link)
     awg:      junk <jc> <jmin> <jmax> | padding <int>   (engine restart)
-    mux:      on | off                                   (aeza REALITY tier, off by default)
     """
     import re as _re, subprocess as _sp
     if not args:
@@ -1276,32 +1262,14 @@ def cmd_strategy(args):
             return
         print("usage: doroga strategy zapret list|set <preset>"); return
 
-    # ---------- reality ----------
+    # ---------- reality (tuning removed in v1.8.20: provider-agnostic) ----------
+    # REALITY parameters now travel WITH each imported subscription link
+    # (`doroga sub add <vless://...>`); there is no provider-specific
+    # params file to tune anymore. Keeping this branch for a clean error:
     if proto == 'reality':
-        pj = os.path.join(APP, 'aeza_params.json')
-        params = json.load(open(pj)) if os.path.exists(pj) else {}
-        if param == 'sni':
-            if not vals: print("usage: doroga strategy reality sni <domain>"); sys.exit(1)
-            sni = vals[0].strip().lower()
-            if not _re.fullmatch(r'[a-z0-9.-]+', sni) or '..' in sni or not sni.split('.'):
-                print("invalid SNI domain:", repr(vals[0])); sys.exit(1)
-            params['sni'] = sni; _atomic_write(pj, json.dumps(params, indent=1))
-            print("REALITY SNI ->", vals[0], "| rebuilding (never-interrupt guard applies)")
-            cmd_build(force=True); return
-        if param == 'port':
-            if not vals: print("usage: doroga strategy reality port <num>"); sys.exit(1)
-            params['port'] = int(vals[0]); _atomic_write(pj, json.dumps(params, indent=1))
-            print(f"REALITY client port -> {vals[0]} | rebuilding")
-            print("NOTE: the VPS xray inbound must listen on the same port (x-ui panel -> inbound -> port).")
-            print("      Client and server ports must match or the tier dies.")
-            cmd_build(force=True); return
-        if param == 'fingerprint':
-            fp = vals[0] if vals else 'chrome'
-            if fp == 'none': fp = ''
-            params['fingerprint'] = fp; _atomic_write(pj, json.dumps(params, indent=1))
-            print("REALITY uTLS fingerprint ->", fp or 'default', "| rebuilding")
-            cmd_build(force=True); return
-        print("usage: doroga strategy reality sni <domain>|fingerprint <fp>"); return
+        print("REALITY tuning moved into the subscription links (v1.8.20):")
+        print("  import a link: doroga sub add <vless://...>  — its sni/fp/port")
+        print("  are used as-is. There is no provider params file anymore.")
 
     # ---------- awg ----------
     if proto == 'awg':
@@ -1374,16 +1342,20 @@ def cmd_strategy(args):
         cmd_build(force=True)
         return
 
-    # ---------- mux ----------
+    # ---------- reality (per-link in v1.8.20; no provider params file) ----------
+    if proto == 'reality':
+        print("REALITY tuning is now per-link: import nodes via")
+        print("  doroga sub add <vless://...>  (sni/fp/port travel with the link).")
+        print("  There is no provider-wide params file in v1.8.20+.")
+        return
+
+    # ---------- mux (removed in v1.8.20: provider-agnostic) ----------
+    # Multiplexing is a per-node property carried by the subscription link;
+    # there is no provider params file anymore.
     if proto == 'mux':
-        want = param  # on/off
-        if want not in ('on', 'off'): print("usage: doroga strategy mux on|off"); sys.exit(1)
-        pj = os.path.join(APP, 'aeza_params.json')
-        params = json.load(open(pj)) if os.path.exists(pj) else {}
-        params['mux'] = (want == 'on')
-        _atomic_write(pj, json.dumps(params, indent=1))
-        print("REALITY mux ->", want, "| rebuilding (never-interrupt guard applies)")
-        cmd_build(force=True); return
+        print("mux is now a per-node property of imported subscription links;")
+        print("  there is no provider-wide mux toggle in v1.8.20+.")
+        return
 
     print("unknown protocol:", proto, "| known: zapret reality awg mux"); sys.exit(1)
 
@@ -1433,20 +1405,20 @@ def cmd_zapret(args):
     print("usage: doroga zapret status|install|on|off"); sys.exit(1)
 
 
-def cmd_bypass(args):
-    """REALITY-bypass lifecycle (root unit; installed by root-setup.sh).
+def cmd_reality_direct(args):
+    """REALITY-direct lifecycle (root unit; installed by root-setup.sh).
     Keeps VPS :8443/:8444 REALITY traffic DIRECT (fwmark 0x2024) so tunnel
     capture never hairpins the handshake. Required whenever a TUN owns the
     main table (Throne, doroga-awg). zapret must NOT desync these ports.
-    doroga bypass status|install|remove"""
+    doroga reality-direct status|install|remove"""
     act = args[0] if args else 'status'
     if act == 'status':
-        st = sh(['systemctl', 'is-active', 'doroga-alpha-bypass'], 5).stdout.strip()
-        print("bypass:", st or 'inactive')
+        st = sh(['systemctl', 'is-active', 'doroga-reality-direct'], 5).stdout.strip()
+        print("reality-direct:", st or 'inactive')
         if st == 'active':
             # nft may not be on the user PATH (usually /usr/sbin) — fall back
             # to the service state alone rather than crashing on the count.
-            r = sh(['/usr/sbin/nft', 'list', 'chain', 'ip', 'doroga_alpha_bypass', 'output'], 5)
+            r = sh(['/usr/sbin/nft', 'list', 'chain', 'ip', 'doroga_reality_direct', 'output'], 5)
             n = r.stdout.count('dport') if r.returncode == 0 else -1
             print("rules:", n if n >= 0 else '(unavailable: /usr/sbin/nft not readable)')
         return
@@ -1460,10 +1432,10 @@ def cmd_bypass(args):
         return
     if act == 'remove':
         sudo = ['sudo', 'systemctl']
-        sh(sudo + ['disable', '--now', 'doroga-alpha-bypass'], 30)
-        print("bypass: removed (unit disabled)")
+        sh(sudo + ['disable', '--now', 'doroga-reality-direct'], 30)
+        print("reality-direct: removed (unit disabled)")
         return
-    print("usage: doroga bypass status|install|remove"); sys.exit(1)
+    print("usage: doroga reality-direct status|install|remove"); sys.exit(1)
 
 
 def cmd_awg(args):
@@ -1641,7 +1613,7 @@ def main():
          'install': cmd_install, 'tun': cmd_tun,
          'stop': cmd_stop, 'start': cmd_start, 'restart': cmd_restart,
          'strategy': cmd_strategy, 'sub': cmd_sub,
-         'zapret': cmd_zapret, 'awg': cmd_awg, 'bypass': cmd_bypass}
+         'zapret': cmd_zapret, 'awg': cmd_awg, 'reality-direct': cmd_reality_direct}
     if cmd == 'uninstall':
         cmd_uninstall(purge='--purge' in sys.argv)
     elif cmd == 'check':
@@ -1663,7 +1635,7 @@ def main():
             cmd_build(force=(arg == 'force'))
         elif cmd == 'test':
             cmd_test(arg or '')
-        elif cmd in ('zapret', 'awg', 'bypass'):
+        elif cmd in ('zapret', 'awg', 'reality-direct'):
             m[cmd](sys.argv[2:])
         else:
             m[cmd]()

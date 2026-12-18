@@ -33,7 +33,7 @@ tar -xzf "$TMP/doroga.tar.gz" -C "$TMP"
 
 # --- deploy scripts and units (never overwrites secrets/configs if re-running) ---
 mkdir -p "$APP/bin" "$HOME/.config/systemd/user"
-for f in doroga.py root-setup.sh zapret.service zapret-ipset doroga-alpha-bypass.service; do
+for f in doroga.py root-setup.sh zapret.service zapret-ipset doroga-reality-direct.service; do
     [ -f "$TMP/$f" ] && install -m 644 "$TMP/$f" "$APP/$f"
 done
 chmod +x "$APP/doroga.py" "$APP/root-setup.sh" 2>/dev/null || true
@@ -106,15 +106,6 @@ if [ ! -f "$APP/hosts.json" ]; then
 fi
 chmod 600 "$APP/hosts.json" 2>/dev/null || true
 HVPS=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.doroga/hosts.json')))['vps'])")
-
-# --- secrets: prompt only if absent (re-runs keep existing config) ---
-if [ ! -f "$APP/aeza_identity.json" ]; then
-    if ! ask_var UUID "client UUID (from your VPS x-ui client entry)" DOROGA_UUID || [ -z "$UUID" ]; then
-        die "no tty and DOROGA_UUID unset; create $APP/aeza_identity.json first (echo '{\"uuid\": \"...\"}' > $APP/aeza_identity.json) or re-run interactively"
-    fi
-    printf '{"uuid": "%s"}\n' "$UUID" > "$APP/aeza_identity.json"
-fi
-chmod 600 "$APP"/aeza_identity.json 2>/dev/null || true
 
 # --- engine units: xray always, AWG on demand (DOROGA_AWG=1) ---
 cat > "$HOME/.config/systemd/user/doroga-xhttp.service" <<UNIT

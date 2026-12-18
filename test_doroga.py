@@ -1,6 +1,9 @@
 """Tests for doroga's pure functions: URI parser, format converter, detection.
 Run: python3 ~/.doroga/test_doroga.py"""
 import json, os, re, shutil, subprocess, sys, tempfile, unittest
+import unittest
+import io
+import contextlib
 import unittest.mock as mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -274,11 +277,8 @@ class TestFreshInstallGuard(unittest.TestCase):
         env['HOME'] = d
         appdir = os.path.join(d, '.doroga')
         os.makedirs(appdir)
-        for f, c in (('hosts.json', '{"vps": "1.2.3.4"}'),
-                     ('aeza_identity.json', '{"uuid": "x"}'),
-                     ('aeza_params.json', '{"pub": "eHl6", "sids": ["0011"]}')):
-            with open(os.path.join(appdir, f), 'w') as fh:
-                fh.write(c)
+        with open(os.path.join(appdir, 'hosts.json'), 'w') as fh:
+            fh.write('{"vps": "1.2.3.4"}')
         return d, env
 
     def test_status_fresh_install_no_traceback(self):
@@ -443,8 +443,6 @@ class TestTimerAndProbeHardening(unittest.TestCase):
             appdir = os.path.join(d, '.doroga'); os.makedirs(appdir)
             with open(os.path.join(appdir, 'hosts.json'), 'w') as f:
                 f.write('{"vps": "1.2.3.4"}')
-            with open(os.path.join(appdir, 'aeza_identity.json'), 'w') as f:
-                f.write('{"uuid": "x"}')
             with open(os.path.join(appdir, 'config.json'), 'w') as f:
                 f.write('{"experimental": {"clash_api": {"secret"')  # truncated
             path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')
@@ -475,12 +473,18 @@ class TestWriteAndInputHardening(unittest.TestCase):
         self.assertNotIn("json.dump(c, open(ep, 'w')", src)
         self.assertIn("_atomic_write(ep, json.dumps(c, indent=1))", src)
 
-    def test_sni_validated(self):
-        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
-        self.assertIn('invalid SNI domain', src)
+    def test_strategy_reality_removed(self):
+        """v1.8.20: the per-provider strategy reality/mux write commands are
+        gone — REALITY tuning lives in the subscription links. The old
+        surface (sni/port/fingerprint writes to aeza_params.json) was a
+        provider-specific attack surface; its removal shrinks the product."""
         import doroga
-        with self.assertRaises(SystemExit):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
+        self.assertNotIn('aeza_params', src)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
             doroga.cmd_strategy(['reality', 'sni', 'bad domain!!'])
+        self.assertIn('subscription link', out.getvalue())
 
     def test_rule_fetch_atomic(self):
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
@@ -667,47 +671,66 @@ class TestInstallerSteps(unittest.TestCase):
 
 
 
-class TestBypassAndZapretSemantics(unittest.TestCase):
-    """v1.8.19: REALITY 8443/8444 must go DIRECT (bypass unit, default in
-    root-setup), and zapret must NEVER desync the REALITY ports (the
-    fake,disorder2 split corrupts raw REALITY ClientHellos — the round-11
-    fix that made TCP+XHTTP lanes work)."""
+
+class TestRealityDirectSemantics(unittest.TestCase):
+    """v1.8.20: REALITY ports must go DIRECT (provider-agnostic unit,
+    ports derived from the built config), and zapret must NEVER desync
+    them (the fake,disorder2 split corrupts raw REALITY ClientHellos).
+    The product must contain NO provider-specific data (names, IPs)."""
 
     def setUp(self):
         self.src_dir = os.path.dirname(os.path.abspath(__file__))
 
-    def test_bypass_unit_shipped(self):
-        unit = open(os.path.join(self.src_dir, 'doroga-alpha-bypass.service')).read()
-        self.assertIn('doroga_alpha_bypass', unit)
-        self.assertIn('doroga-alpha-bypass.sh', unit,
+    def test_reality_direct_unit_shipped(self):
+        unit = open(os.path.join(self.src_dir, 'doroga-reality-direct.service')).read()
+        self.assertIn('doroga_reality_direct', unit)
+        self.assertIn('doroga-reality-direct.sh', unit,
                       'unit must exec the generated nft script')
-        # the mangle-1 priority (before tunnel prematch) lives in the script
-        # that root-setup.sh generates
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
         self.assertIn('mangle - 1', rs,
-                      'bypass must run BEFORE tunnel prematch chains')
+                      'generated nft chain must run BEFORE tunnel prematch')
 
-    def test_rootsetup_installs_bypass_by_default(self):
+    def test_rootsetup_install_not_gated(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
-        # bypass install must be OUTSIDE the --zapret gate (before the WANT_ZAPRET check)
         zi = rs.find('WANT_ZAPRET')
-        bi = rs.find('1b. REALITY bypass')
+        di = rs.find('1b. REALITY direct')
         self.assertGreater(zi, 0)
-        self.assertGreater(bi, 0)
-        self.assertLess(bi, rs.find('if [ "$WANT_ZAPRET" = "0" ]'),
-                        'bypass install must NOT be gated behind --zapret')
-        self.assertIn('doroga-alpha-bypass.service', rs)
+        self.assertGreater(di, 0)
+        self.assertLess(di, rs.find('if [ "$WANT_ZAPRET" = "0" ]'),
+                        'reality-direct must NOT be gated behind --zapret')
+        self.assertIn('doroga-reality-direct.service', rs)
+        self.assertIn('mangle - 1', rs)
         self.assertIn('0x00002024', rs)
-        self.assertIn('8444', rs)
-        self.assertIn('8443', rs)
 
-    def test_rootsetup_migrates_legacy_tcp_desync(self):
+    def test_no_provider_data_in_product(self):
+        """The universal-product rule: no provider names or IPs may be
+        baked into shipped files (they come from hosts.json at install)."""
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
-        self.assertIn('dport 8443 -j NFQUEUE', rs,
-                      'root-setup must purge legacy TCP-desync rules')
-        self.assertIn('dport 8443 -j NFQUEUE --queue-num 200 2>/dev/null || true',
-                      rs, 'cleanup must tolerate absence')
-        self.assertIn('pre-v1.8.19', rs)
+        unit = open(os.path.join(self.src_dir, 'doroga-reality-direct.service')).read()
+        inst = open(os.path.join(self.src_dir, 'install.sh')).read()
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        all_txt = rs + unit + inst + py
+        self.assertNotIn('alpha', all_txt, 'no provider name in shipped files')
+        self.assertNotIn('aeza', all_txt, 'no provider name in shipped files')
+        self.assertNotIn('82.118.227.175', all_txt, 'no provider IP in shipped files')
+        self.assertNotIn('147.45.79.228', all_txt, 'no provider IP in shipped files')
+
+    def test_ports_derived_not_hardcoded_in_script(self):
+        rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        # the generated script must DERIVE ports from the built config
+        self.assertIn('config.json', rs)
+        self.assertIn('server_port', rs,
+                      'must read reality outbound ports from the config')
+        # fallback defaults are fine, but the derivation path must exist
+        self.assertIn('8443,8444', rs)
+
+    def test_zapret_ipset_generated_not_shipped(self):
+        rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        self.assertIn('ipset generated', rs)
+        self.assertIn('$VPS_IP', rs)
+        ipset = open(os.path.join(self.src_dir, 'zapret-ipset')).read()
+        self.assertNotIn('82.118.227.175', ipset)
+        self.assertNotIn('147.45.79.228', ipset)
 
     def test_rootsetup_fails_without_vps_ip(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
@@ -715,25 +738,24 @@ class TestBypassAndZapretSemantics(unittest.TestCase):
 
     def test_shipped_zapret_has_no_tcp_desync(self):
         z = open(os.path.join(self.src_dir, 'zapret.service')).read()
-        self.assertNotIn('dport 8443', z,
-                         'zapret must not desync XHTTP 8443 (kills REALITY handshakes)')
-        self.assertNotIn('dport 8444', z,
-                         'zapret must not desync TCP 8444 (kills REALITY handshakes)')
-        self.assertIn('dport 51820', z,
-                      'zapret keeps the AWG udp lane')
+        self.assertNotIn('dport 8443', z)
+        self.assertNotIn('dport 8444', z)
+        self.assertIn('dport 51820', z)
 
-    def test_installer_ships_bypass_unit(self):
+    def test_installer_ships_reality_direct_unit(self):
         inst = open(os.path.join(self.src_dir, 'install.sh')).read()
-        self.assertIn('doroga-alpha-bypass.service', inst,
-                      'install.sh must copy the bypass unit to the app dir')
+        self.assertIn('doroga-reality-direct.service', inst)
 
-    def test_cli_has_bypass_command(self):
+    def test_cli_has_reality_direct_command(self):
         py = open(os.path.join(self.src_dir, 'doroga.py')).read()
-        self.assertIn("'bypass': cmd_bypass", py)
-        self.assertIn('def cmd_bypass', py)
-        self.assertIn('bypass status|install|remove', py)
+        self.assertIn("'reality-direct': cmd_reality_direct", py)
+        self.assertIn('def cmd_reality_direct', py)
+        self.assertIn('reality-direct status|install|remove', py)
 
-    def test_readme_documents_bypass(self):
+    def test_readme_documents_reality_direct(self):
         readme = open(os.path.join(self.src_dir, 'README.md'), encoding='utf-8').read()
-        self.assertIn('REALITY bypass', readme)
-        self.assertIn('doroga bypass status', readme)
+        self.assertIn('REALITY direct', readme)
+        self.assertIn('doroga reality-direct status', readme)
+        self.assertNotIn('alpha-bypass', readme)
+
+

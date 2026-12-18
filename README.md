@@ -112,7 +112,6 @@ DNS resolver is broken. SOCKS v4 enforces that contract by protocol.
 
 > [!NOTE]
 > ShadowTLS v3 was dropped in v1.6.0: Rostelecom's DPI blocked it on both
-> the blacklisted aeza IP and the clean AlphaVPS IP, proving the block is
 > protocol-level, not IP-reputation. AWG rides UDP, which the DPI leaves alone.
 
 ## Strategy menu
@@ -168,8 +167,8 @@ packets poison the DPI's inspection, `disorder2` defeats reassembly,
 > / 8444 TCP) are deliberately excluded: the `fake,disorder2+badseq`
 > split corrupts the raw REALITY ClientHello, so new handshakes fall back
 > to the dest and hang (established sessions merely survive on keepalives).
-> REALITY inbound traffic is instead kept direct by the **bypass unit**
-> (see below). Do not re-add `--dport 8443/8444` to the desync.
+> REALITY inbound traffic is instead kept direct by the **reality-direct
+> unit** (see below). Do not re-add `--dport 8443/8444` to the desync.
 
 > [!WARNING]
 > zapret is a system-wide packet filter: while it is active it also affects
@@ -183,23 +182,25 @@ packets poison the DPI's inspection, `disorder2` defeats reassembly,
 > five presets. Switching presets rewrites the service file and prints the
 > one-liner to apply it.
 
-## REALITY bypass (installed by default)
+## REALITY direct (installed by default)
 
 `root-setup.sh` (the one-sudo-prompt step, no flags) always installs
-`doroga-alpha-bypass.service` — a root nft unit marking TCP 8443/8444 to
-the VPS IP with fwmark `0x2024` at priority mangle-1, i.e. **direct**,
-before any tunnel's prematch chain can capture the traffic.
+`doroga-reality-direct.service` — a root nft unit marking the VPS REALITY
+ports with fwmark `0x2024` at priority mangle-1, i.e. **direct**, before
+any tunnel's prematch chain can capture the traffic.
 
 Why: a TUN whose own endpoint is the VPS (Throne, doroga's AWG engine)
 would otherwise capture unmarked REALITY flows into a hairpin that can
-never complete the handshake. The bypass marks the same flows `0x2024`
-that established TUN stacks use for their own direct traffic, so REALITY
-always rides the main table.
+never complete the handshake. The unit is fully provider-agnostic — the
+VPS IP comes from `hosts.json` and the REALITY ports are derived from the
+built config (any reality outbound `server_port`, with the standard
+8443/8444 as the unbuilt fallback). No provider-specific data ships in
+the product; any VPS any provider gets the same protection.
 
 ```console
-doroga bypass status     # unit state + live rule count
-doroga bypass install    # (re)run root-setup.sh
-doroga bypass remove     # sudo systemctl disable --now the unit
+doroga reality-direct status     # unit state + live rule count
+doroga reality-direct install    # (re)run root-setup.sh
+doroga reality-direct remove     # sudo systemctl disable --now the unit
 ```
 
 ## Architecture
