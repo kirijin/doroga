@@ -1,5 +1,16 @@
 # doroga changelog
 
+## v1.8.28 — diana tier: obscure decoy SNIs first (2026-12-18)
+
+- Second-provider live test (4Diana feed) found: REALITY nodes with
+  well-known decoy SNIs (python.org, cloudflare.com, ...) fail
+  ("reality verification failed") on hosts whose TUN sniffs and
+  re-dials known SNIs; obscure-SNI nodes from the same feed pass real
+  traffic (home -> tunnel -> node; forced urltest delay 384 ms).
+  diana candidate sort now ranks obscure-SNI REALITY nodes first.
+- Verified live: feed node on clean egress (alpha) exits with the
+  node's own IP; converter byte-exact; fork-core config check PASS.
+
 ## v1.8.27 — VPS baseline never optional (2026-12-18)
 
 - Second-provider live test found: adding an override entry replaced
