@@ -1,5 +1,14 @@
 # doroga changelog
 
+## v1.8.14 — unit-source unification (2026-12-18)
+
+- A: doroga.service unified — units() now emits the repo template
+  byte-identically (direct binary, RestartSec=5, After=network.
+  target). TestUnitParity pins it; VM-proven md5-equal either order.
+- B: setkey awg .conf write atomic (round-5 sweep miss).
+- C: cmd_install missing-config: clean message instead of assert.
+- Interactive tty install path proven (pty prompts via /dev/tty).
+
 ## v1.8.13 — uninstall flow fix (2026-12-18)
 
 - F1: plain uninstall removed the CLI link, so the printed
