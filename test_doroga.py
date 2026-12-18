@@ -717,7 +717,14 @@ class TestRealityDirectSemantics(unittest.TestCase):
         inst = open(os.path.join(self.src_dir, 'install.sh')).read()
         py = open(os.path.join(self.src_dir, 'doroga.py')).read()
         all_txt = rs + unit + inst + py
-        self.assertNotIn('alpha', all_txt, 'no provider name in shipped files')
+        # 'alpha' appears ONLY in the legacy-unit retirement block
+        # (migration text for the v1.8.19-era hand-built name) — remove
+        # every line mentioning the legacy unit, then assert the rest of
+        # the product carries no provider name.
+        lines = [l for l in all_txt.splitlines()
+                 if 'doroga-alpha-bypass' not in l and 'doroga_alpha_bypass' not in l]
+        cleaned = '\n'.join(lines)
+        self.assertNotIn('alpha', cleaned, 'no provider name in shipped files')
         self.assertNotIn('aeza', all_txt, 'no provider name in shipped files')
         self.assertNotIn('82.118.227.175', all_txt, 'no provider IP in shipped files')
         self.assertNotIn('147.45.79.228', all_txt, 'no provider IP in shipped files')
@@ -862,6 +869,21 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertIn(unit_file.split('\n\n[Install]')[0].strip(),
                       template,
                       'shipped doroga.service drifted from units() template')
+
+    def test_rootsetup_retires_legacy_unit(self):
+        """v1.8.25: root-setup must retire the pre-v1.8.24 unit name
+        (doroga-alpha-bypass) AFTER the new reality-direct table is
+        live, so hosts migrating from hand-built setups keep REALITY
+        protection continuous."""
+        rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        self.assertIn('retiring legacy doroga-alpha-bypass', rs)
+        self.assertIn('systemctl disable --now doroga-alpha-bypass', rs)
+        self.assertIn('nft delete table ip doroga_alpha_bypass', rs)
+        # retirement must come AFTER the new unit is restarted
+        i_new = rs.find('systemctl restart doroga-reality-direct')
+        i_old = rs.find('doroga-alpha-bypass.service')
+        self.assertGreater(i_old, i_new,
+                           'legacy unit must be retired only AFTER the new table is live')
 
     def test_rootsetup_fails_without_vps_ip(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
