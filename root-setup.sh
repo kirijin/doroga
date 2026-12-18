@@ -49,7 +49,7 @@ cat > /usr/local/bin/doroga-reality-direct.sh <<DIRD
 # Provider-agnostic: IP + ports come from this host's own config.
 VPS_IP="$VPS_IP"
 # derive REALITY ports from the built config; default = standard 8443/8444
-PORTS=\$(python3 - "\$VPS_IP" <<'PYEOF' 2>/dev/null)
+PORTS=\$(python3 - "\$VPS_IP" <<'PYEOF' 2>/dev/null
 import json, os, sys, glob
 vps = sys.argv[1]
 # app dir is not at root's HOME — scan the user homes like the nfqws wrapper
@@ -80,6 +80,7 @@ for app in candidates:
         pass
 print(','.join(str(p) for p in sorted(ports)) or '8443,8444')
 PYEOF
+)
 [ -n "\$PORTS" ] || PORTS="8443,8444"
 /usr/sbin/nft add table ip doroga_reality_direct 2>/dev/null || true
 /usr/sbin/nft flush chain ip doroga_reality_direct output 2>/dev/null || true
