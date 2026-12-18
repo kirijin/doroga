@@ -1,5 +1,19 @@
 # doroga changelog
 
+## v1.8.10 — BMad round 4: timer hardening + probe fallback (2026-12-18)
+
+- C: notify() silent-fails when notify-send is missing — the
+  watchdog's corrupt-state recovery called notify first, so a
+  headless box killed the recovery itself.
+- E: rule-set writes atomic (tmp+replace) in both update paths —
+  rules/ is read by the live core.
+- A: probe falls through ifconfig.me -> api.ipify.org; a blocked
+  probe domain can no longer fake "tunnel dead" and trigger an
+  unnecessary restart (never-interrupt integrity).
+- B: load_cfg guards corrupt config.json with a clean message.
+- TestTimerAndProbeHardening (4 tests); probe-fallback mutation
+  caught red.
+
 ## v1.8.9 — B1 completion (2026-12-18)
 
 - cmd_strategy port block read local_ports.json directly, bypassing
