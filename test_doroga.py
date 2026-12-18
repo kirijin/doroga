@@ -1,6 +1,7 @@
 """Tests for doroga's pure functions: URI parser, format converter, detection.
 Run: python3 ~/.doroga/test_doroga.py"""
 import json, os, re, shutil, subprocess, sys, tempfile, unittest
+import unittest.mock as mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault('HOME', os.path.dirname(os.path.abspath(__file__)))
@@ -311,6 +312,72 @@ class TestFreshInstallGuard(unittest.TestCase):
                                text=True, timeout=120, env=env, cwd=d)
             self.assertEqual(r.returncode, 0, r.stdout[-200:])
             self.assertNotIn('Traceback', r.stdout + r.stderr)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+class TestCorruptStateAndAuth(unittest.TestCase):
+    """Degraded-state gate: corrupt local_ports + API auth failures must be
+    clean messages, never tracebacks (B1/B2). Path patch + restore, no
+    module reload (reload would repoint APP at a scratch dir for all tests)."""
+
+    def _patched_dir(self):
+        d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, '.doroga'))
+        return d
+
+    def test_corrupt_local_ports_defaults(self):
+        d = self._patched_dir()
+        try:
+            import doroga
+            old = doroga.APP
+            doroga.APP = os.path.join(d, '.doroga')
+            try:
+                lp = os.path.join(doroga.APP, 'local_ports.json')
+                with open(lp, 'w') as f:
+                    f.write('{"mixed": 20808, "awg":')  # truncated write
+                ports = doroga._local_ports()
+                self.assertEqual(ports['mixed'], 20808)
+                self.assertEqual(ports['awg'], 18394)
+            finally:
+                doroga.APP = old
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_api_401_and_urlerror_clean_exit(self):
+        import doroga, urllib.error
+        old = doroga.CONF
+        d = self._patched_dir()
+        try:
+            doroga.CONF = os.path.join(d, '.doroga', 'config.json')
+            with open(doroga.CONF, 'w') as f:
+                json.dump({'experimental': {'clash_api': {'secret': 'wrong'}}}, f)
+            try:
+                with mock.patch.object(doroga.urllib.request, 'urlopen',
+                        side_effect=urllib.error.HTTPError('http://x', 401, 'Unauthorized', {}, None)):
+                    with self.assertRaises(SystemExit) as cm:
+                        doroga.api('/proxies/sel')
+                self.assertEqual(cm.exception.code, 1)
+                with mock.patch.object(doroga.urllib.request, 'urlopen',
+                        side_effect=urllib.error.URLError('conn refused')):
+                    with self.assertRaises(SystemExit) as cm:
+                        doroga.api('/proxies/sel')
+                self.assertEqual(cm.exception.code, 1)
+            finally:
+                doroga.CONF = old
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_missing_config_clean_exit(self):
+        import doroga
+        old = doroga.CONF
+        d = self._patched_dir()
+        try:
+            doroga.CONF = os.path.join(d, '.doroga', 'config.json')  # absent
+            try:
+                with self.assertRaises(SystemExit) as cm:
+                    doroga.api('/proxies/sel')
+                self.assertEqual(cm.exception.code, 1)
+            finally:
+                doroga.CONF = old
         finally:
             shutil.rmtree(d, ignore_errors=True)
 

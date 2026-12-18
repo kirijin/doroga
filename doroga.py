@@ -51,7 +51,10 @@ def _local_ports():
     lp = os.path.join(APP, 'local_ports.json')
     ports = {"mixed": 20808, "awg": 18394, "xhttp": 18396}
     if os.path.exists(lp):
-        ports.update(json.load(open(lp)))
+        try:
+            ports.update(json.load(open(lp)))
+        except Exception as e:
+            print(f"WARN: local_ports.json corrupt ({e}) — using defaults")
     return ports
 
 def _hosts():
@@ -109,7 +112,13 @@ def api(path, method='GET', body=None):
     except urllib.error.HTTPError as e:
         if e.code in (400, 404, 204):
             return {}
+        if e.code in (401, 403):
+            print("core API: authorization rejected (stale config.json secret?) — rebuild or check the config")
+            sys.exit(1)
         raise
+    except urllib.error.URLError as e:
+        print("core API unreachable (is doroga running? try: doroga start) —", e)
+        sys.exit(1)
 
 def probe(timeout=8):
     port = _local_ports().get('mixed', 20808)
@@ -321,7 +330,8 @@ def _test_deep():
     engine_ports = {'doroga-awg': _lp['awg'], 'doroga-xhttp': _lp['xhttp']}
     rows = []
     print(f"{'tier':18s} {'204':>4s} {'ms':>6s}  outbound-seen")
-    for tier in tiers:
+    try:
+      for tier in tiers:
         try:
             api('/proxies/' + urllib.parse.quote('sel'), 'PUT', {'name': tier})
             time.sleep(1.5)
@@ -350,8 +360,9 @@ def _test_deep():
         except Exception as e:
             rows.append(f"{tier:18s} FAIL  -      {str(e)[:40]}")
             print(rows[-1], flush=True)
-    api('/proxies/' + urllib.parse.quote('sel'), 'PUT', {'name': original})
-    print(f"restored selector -> {original}")
+    finally:
+        api('/proxies/' + urllib.parse.quote('sel'), 'PUT', {'name': original})
+        print(f"restored selector -> {original}")
     alive = sum(1 for r in rows if ' 200 ' in r or ' 204 ' in r)
     print(f"verdict: {alive}/{len(rows)} tiers passed real-traffic test")
 
@@ -1295,7 +1306,7 @@ def cmd_strategy(args):
         if str(new) in taken and str(new) != str(ports.get(tr)):
             print(f"port {new} already in use:"); sys.exit(1)
         ports[tr] = new
-        json.dump(ports, open(lp_path, 'w'), indent=1); os.chmod(lp_path, 0o600)
+        _atomic_write(lp_path, json.dumps(ports, indent=1))
         if tr in ('awg', 'xhttp'):
             eng = {'awg': 'awg-engine.json', 'xhttp': 'xray-engine.json'}[tr]
             ep = os.path.join(APP, eng)
