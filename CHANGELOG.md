@@ -1,5 +1,18 @@
 # doroga changelog
 
+## v1.8.5 — CRITICAL: restored the shebang (2026-12-18)
+
+- The v1.8.2 docstring rewrite dropped line 1 (#!/usr/bin/env python3):
+  bare `doroga` fell back to bash mis-parsing Python, and the systemd
+  timer services (watchdog/build/update) failed EVERY tick with
+  "Exec format error" for v1.8.2/v1.8.3/v1.8.4 while manual
+  `python3 doroga.py` tests stayed green.
+- Regression gate added: TestExecutableEntry asserts the shebang and
+  bare-execution behavior — the shipped artifact is now tested as it
+  executes, not as it imports.
+- Watchdog normalizes stale tier names (e.g. removed 'auto-aeza') in
+  WSTATE on load.
+
 ## v1.8.4 — provisioning + concurrency audit (2026-12-17)
 
 - C1 (Critical): fresh installs could NOT build — install.sh claimed
