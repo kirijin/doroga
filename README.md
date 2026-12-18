@@ -121,14 +121,19 @@ Per-protocol tuning without config spelunking:
 ```console
 doroga strategy zapret list                     # 5 desync presets
 doroga strategy zapret set disorder             # switch strategy
-doroga strategy reality sni www.apple.com       # cover SNI
-doroga strategy reality fingerprint chrome      # uTLS fingerprint
 doroga strategy awg junk 10 1 3                 # junk packet profile
-doroga strategy mux on                          # REALITY multiplexing (off by default)
+doroga strategy awg padding 512                 # init junk size
 ```
 
-Each command writes the right file, rebuilds, and applies through the
-never-interrupt guard.
+> [!NOTE]
+> REALITY tuning (sni/fingerprint/mux) is per-link since v1.8.20:
+> it travels inside each imported subscription link
+> (`doroga sub add <vless://...>`). There is no provider-wide
+> `strategy reality`/`strategy mux` surface anymore.
+
+Each command writes its engine config and applies it immediately (zapret
+presets re-render the service file; awg junk/padding rewrite the engine
+config and restart the engine).
 
 ## Local ports
 

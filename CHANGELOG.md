@@ -1,5 +1,34 @@
 # doroga changelog
 
+## v1.8.23 — redundancy/empty-tail audit (2026-12-18)
+
+Full-stack audit, prompted by a production-readiness question. Found and fixed:
+
+- CRITICAL: `doroga build` crashed with `NameError: awg_socks_member`
+  (v1.8.20 rename leftover at the selector-members line) — EVERY build
+  failed since v1.8.20. The regression test had pinned the broken line
+  instead of the behavior.
+- EMPTY TIERS: with no subscription nodes and the diana feed down, the
+  config shipped urltest tiers with ZERO members — sing-box rejects them
+  ("missing tags") and the build died. Empty tiers are now skipped and
+  the selector falls back to `direct` (verified with the real binary).
+- EMPTY TAIL: `strategy awg junk/padding` edited awg-client1.conf — a
+  file the engine never reads (it runs awg-engine.json). The command
+  restarted the engine after changing nothing. Now edits the real
+  engine keys (junk_packet_count/min/max, init_packet_junk_size),
+  verified by probe.
+- DEAD MENU ENTRIES: strategy submenu still advertised the removed
+  per-provider `reality sni/fp` and `mux on/off` commands.
+- UNUSED IMPORTS: `_sp` (subprocess) in cmd_strategy, `re` and a
+  duplicate `unittest` in the test file.
+- STALE DOCS: README still documented `strategy reality sni`,
+  `strategy mux`, and "writes the right file, rebuilds"; .gitignore
+  carried aeza-era secret entries for files that no longer exist
+  (aeza_identity.json, aeza_params.json, awg-client1.conf);
+  doroga-reality-ports now gitignored (it's user-generated config).
+- Tests 58 -> 61 (empty-tier guards, awg-engine strategy target,
+  no-broken-name, no-dead-menu pins).
+
 ## v1.8.22 — arbitrary remote ports (2026-12-18)
 
 - reality-direct targets are now (server,port) PAIRS derived from ALL

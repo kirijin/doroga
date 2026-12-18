@@ -634,21 +634,28 @@ def cmd_build(force=False):
                        "server_port": _lp["xhttp"], "version": "4",
                        "domain_resolver": "remote-doh"}
 
-    tiers = [
-      {"type": "urltest", "tag": "doroga-sb",
-       "outbounds": [o['tag'] for o in custom_subs_nodes][:30],
-       "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
-       "tolerance": 50, "interrupt_exist_connections": False},
-      {"type": "urltest", "tag": "auto-diana", "outbounds": [o['tag'] for o in diana_nodes][:30],
-       "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
-       "tolerance": 50, "interrupt_exist_connections": False},
-    ]
+    tiers = []
+    sb_members = [o['tag'] for o in custom_subs_nodes][:30]
+    if sb_members:
+        tiers.append({"type": "urltest", "tag": "doroga-sb",
+         "outbounds": sb_members,
+         "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
+         "tolerance": 50, "interrupt_exist_connections": False})
+    else:
+        print("note: no subscription nodes yet — doroga-sb tier skipped")
+    diana_members = [o['tag'] for o in diana_nodes][:30]
+    if diana_members:
+        tiers.append({"type": "urltest", "tag": "auto-diana", "outbounds": diana_members,
+         "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
+         "tolerance": 50, "interrupt_exist_connections": False})
+    else:
+        print("note: no diana nodes — auto-diana tier skipped")
     if vps_awg_member:
-        tiers.insert(1, {"type": "urltest", "tag": "doroga-awg", "outbounds": ["vps-awg"],
+        tiers.insert(0, {"type": "urltest", "tag": "doroga-awg", "outbounds": ["vps-awg"],
            "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
            "tolerance": 50, "interrupt_exist_connections": False})
     if vps_xhttp:
-        tiers.insert(2, {"type": "urltest", "tag": "doroga-xhttp",
+        tiers.append({"type": "urltest", "tag": "doroga-xhttp",
            "outbounds": ["vps-xhttp"],
            "url": "https://www.cloudflare.com/cdn-cgi/trace", "interval": "2m0s",
            "tolerance": 50, "interrupt_exist_connections": False})
@@ -679,11 +686,14 @@ def cmd_build(force=False):
             old = {}
     secret = old.get('experimental', {}).get('clash_api', {}).get('secret') or \
         ''.join(random.choice('abcdef0123456789') for _ in range(24))
-    sel_members = ["doroga-sb"] + (["doroga-awg"] if awg_socks_member else []) + \
-                   ["auto-diana"] + [g['tag'] for g in country_groups]
+    sel_members = [t['tag'] for t in tiers] + [g['tag'] for g in country_groups]
+    sel_default = 'doroga-sb' if 'doroga-sb' in sel_members else (sel_members[0] if sel_members else 'direct')
+    if not sel_members:
+        sel_members = ['direct']  # nothing subscribed yet: valid config, direct only
+        print("WARN: no tiers, no country groups — selector falls back to direct")
     sel = {"type": "selector", "tag": "sel",
            "outbounds": sel_members,
-           "default": "doroga-sb", "interrupt_exist_connections": False}
+           "default": sel_default, "interrupt_exist_connections": False}
     # ---------- rule-sets (runetfreedom, local .srs) ----------
     rule_set_defs, rs_route_rules, rs_dns_rules = [], [], []
     rdir = RULES
@@ -1211,7 +1221,7 @@ def cmd_strategy(args):
     reality:  (per-link since v1.8.20 — tune sni/fp via the subscription link)
     awg:      junk <jc> <jmin> <jmax> | padding <int>   (engine restart)
     """
-    import re as _re, subprocess as _sp
+    import re as _re
     if not args:
         print(__doc__ if '__doc__' in globals() else cmd_strategy.__doc__); return
 
@@ -1273,26 +1283,34 @@ def cmd_strategy(args):
 
     # ---------- awg ----------
     if proto == 'awg':
-        conf = os.path.join(APP, 'awg-client1.conf')
+        conf = os.path.join(APP, 'awg-engine.json')
         if not os.path.exists(conf):
-            print("no awg-client1.conf — provision the AWG client config first"); sys.exit(1)
+            print("no awg-engine.json — provision the AWG engine config first"); sys.exit(1)
         def setkey(k, v):
-            txt = open(conf).read()
-            if _re.search(rf'^{k}\s*=', txt, _re.M):
-                txt = _re.sub(rf'^({k}\s*=\s*).*$', rf'\g<1>{v}', txt, count=1, flags=_re.M)
-            else:
-                txt += f"\n{k} = {v}\n"
-            _atomic_write(conf, txt)
+            eng = json.load(open(conf))
+            changed = False
+            for o in eng.get('outbounds', []):
+                if o.get('type') == 'amneziawg' and k not in o:
+                    o[k] = None  # insert key position (value overwritten below)
+                if o.get('type') == 'amneziawg' or k in o:
+                    o[k] = v
+                    changed = True
+            # fallback: top-level engine field (older layout)
+            if not changed:
+                eng[k] = v
+            _atomic_write(conf, json.dumps(eng, indent=1))
         if param == 'junk':
             if len(vals) < 3: print("usage: doroga strategy awg junk <jc> <jmin> <jmax>"); sys.exit(1)
-            for k, v in zip(('Jc', 'Jmin', 'Jmax'), vals): setkey(k, v)
-            print(f"AWG junk: Jc={vals[0]} Jmin={vals[1]} Jmax={vals[2]} | restarting engine")
+            for k, v in zip(('junk_packet_count', 'junk_packet_min_size',
+                             'junk_packet_max_size'), vals):
+                setkey(k, int(v))
+            print(f"AWG junk: jc={vals[0]} jmin={vals[1]} jmax={vals[2]} | restarting engine")
             sh(['systemctl', '--user', 'restart', 'doroga-awg.service'], 15)
             print("engine:", sh(['systemctl', '--user', 'is-active', 'doroga-awg.service'], 5).stdout.strip())
             return
         if param == 'padding':
             if not vals: print("usage: doroga strategy awg padding <int>"); sys.exit(1)
-            setkey('ContentPaddingAddition', vals[0])
+            setkey('init_packet_junk_size', int(vals[0]))
             print("AWG padding ->", vals[0], "| restarting engine")
             sh(['systemctl', '--user', 'restart', 'doroga-awg.service'], 15)
             print("engine:", sh(['systemctl', '--user', 'is-active', 'doroga-awg.service'], 5).stdout.strip())
@@ -1540,18 +1558,17 @@ def cmd_menu():
             elif c == '2': cmd_stop()
             elif c == '3': cmd_restart()
         elif ch == '4':
-            print("\n 1) zapret (presets)   3) awg (junk/padding)   5) mux on/off")
-            print(" 2) reality (sni/fp)    4) zapret: install|on|off  6) awg on|off       q) back")
+            print("\n 1) zapret (presets)   3) awg (junk/padding)")
+            print(" 2) reality (per-link) 4) zapret: install|on|off  6) awg on|off       q) back")
             c = _ask('Choice: ').strip()
-            protos = {'1': 'zapret', '2': 'reality', '3': 'awg', '5': 'mux'}
             if c == '4':
                 act = _ask('zapret action (install/on/off): ').strip()
                 if act in ('install', 'on', 'off'): cmd_zapret([act])
             elif c == '6':
                 act = _ask('awg action (install/on/off): ').strip()
                 if act in ('install', 'on', 'off'): cmd_awg([act])
-            elif c in protos:
-                proto = protos[c]
+            elif c in ('1', '2', '3'):
+                proto = {'1': 'zapret', '2': 'reality', '3': 'awg'}[c]
                 argline = _ask(f'doroga strategy {proto} <params>: ').strip()
                 if argline:
                     cmd_strategy([proto] + argline.split())

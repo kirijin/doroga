@@ -1,7 +1,6 @@
 """Tests for doroga's pure functions: URI parser, format converter, detection.
 Run: python3 ~/.doroga/test_doroga.py"""
-import json, os, re, shutil, subprocess, sys, tempfile, unittest
-import unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 import io
 import contextlib
 import unittest.mock as mock
@@ -179,8 +178,10 @@ class TestBuildTierOrder(unittest.TestCase):
 
     def test_tier_insert_indexes(self):
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
-        self.assertIn('tiers.insert(1, {"type": "urltest", "tag": "doroga-awg"', src)
-        self.assertIn('tiers.insert(2, {"type": "urltest", "tag": "doroga-xhttp"', src)
+        # v1.8.23: tiers are now appended with empty-tier guards; the awg
+        # engine tier leads the list when present.
+        self.assertIn('tiers.append({"type": "urltest", "tag": "doroga-sb"', src)
+        self.assertIn('tiers.insert(0, {"type": "urltest", "tag": "doroga-awg"', src)
         self.assertIn('country_groups.append', src)
 
 
@@ -506,9 +507,11 @@ class TestFreshInstallSelector(unittest.TestCase):
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
         i = src.find('sel_members = ')
         self.assertGreater(i, 0, 'builder must build sel_members conditionally')
-        blk = src[i:i+200]
-        self.assertIn('if awg_socks_member else', blk)
-        self.assertIn('"doroga-sb"]', blk)
+        blk = src[i:i+300]
+        self.assertNotIn('awg_socks_member', blk,
+                         'pre-v1.8.20 rename leftover crashed every build')
+        self.assertIn("sel_members = [t['tag'] for t in tiers]", blk)
+        self.assertIn("if not sel_members:", blk)
 
 
 class TestUninstallFlow(unittest.TestCase):
@@ -763,6 +766,39 @@ class TestRealityDirectSemantics(unittest.TestCase):
         py = open(os.path.join(self.src_dir, 'doroga.py')).read()
         self.assertIn("'refresh'", py)
         self.assertIn("sudo + ['restart', 'doroga-reality-direct']", py)
+
+    def test_build_guards_empty_tiers(self):
+        """v1.8.23: no nodes must not produce invalid configs. Empty
+        urltest tiers are skipped (sing-box rejects them: 'missing
+        tags'), and the selector falls back to direct. Also: no
+        references to the pre-v1.8.20 awg_socks_member name (the
+        build NameError)."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertNotIn('awg_socks_member', py,
+                         'renamed-member leftover crashed every build')
+        self.assertIn('tier skipped', py)
+        self.assertIn("sel_members = ['direct']", py)
+        self.assertIn("sel_default = 'doroga-sb' if 'doroga-sb' in sel_members", py)
+
+    def test_awg_strategy_edits_engine_config(self):
+        """v1.8.23: `strategy awg junk/padding` must edit the ENGINE
+        config (awg-engine.json, what the engine actually runs) - the
+        old target (awg-client1.conf) was an empty tail: the command
+        restarted the engine after changing a file it never reads."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertNotIn('awg-client1', py,
+                         'legacy client conf is not read by the engine')
+        self.assertIn("conf = os.path.join(APP, 'awg-engine.json')", py)
+        self.assertIn('junk_packet_count', py)
+        self.assertIn('junk_packet_min_size', py)
+        self.assertIn('junk_packet_max_size', py)
+        self.assertIn('init_packet_junk_size', py)
+    def test_menu_no_dead_strategy_entries(self):
+        """The strategy menu must not advertise removed per-provider
+        commands (reality sni/fp writes, mux on/off)."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertNotIn("5) mux on/off", py)
+        self.assertNotIn("reality (sni/fp)", py)
 
     def test_rootsetup_fails_without_vps_ip(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
