@@ -1,5 +1,18 @@
 # doroga changelog
 
+## v1.8.11 — BMad round 5: write-site + input hardening (2026-12-18)
+
+- B1 fetch(): missing-cache fallback no longer raises — dead network
+  + never-cached is a WARN + empty, not a traceback.
+- B2 engine config (xray/awg listen_port): write is atomic — the
+  sibling of the round-3 local_ports fix the grep missed.
+- B3 strategy reality sni: domain validated before persist; garbage
+  can no longer poison every later (timer) build.
+- B4 build rule fetch: atomic tmp+replace — no partial .srs can
+  masquerade as a fetched rule-set forever.
+- TestWriteAndInputHardening (4 tests); fetch-fallback mutation
+  caught red.
+
 ## v1.8.10 — BMad round 4: timer hardening + probe fallback (2026-12-18)
 
 - C: notify() silent-fails when notify-send is missing — the
