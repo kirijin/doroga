@@ -1,5 +1,32 @@
 # doroga changelog
 
+## v1.8.24 — six-role audit (2026-12-18)
+
+Roles: meticulous engineer, strict auditor, vicious hacker, creeping
+vulnerability, clueless idiot, master coordinator.
+
+- CRITICAL (auditor/hacker): the shipped sing-box asset was UPSTREAM —
+  no awg support at all. The AWG engine schema doroga wrote (type
+  amneziawg, junk_packet_*) was rejected by every real binary. The
+  release core is now the amnezia-box fork built with
+  `with_awg with_clash_api` and VERIFIED against the real binary:
+  main config PASS, awg endpoint + jc/jmin/jmax/s1 PASS, strategy
+  rewrite PASS. Correct awg-engine.json schema documented in README
+  (awg is an endpoint: `endpoints:[{type:awg,...}]` + route.final).
+- strategy awg junk/padding now writes the REAL fork keys (jc/jmin/
+  jmax, s1) into the awg endpoint, not obsolete junk_packet_* names.
+- H1: `doroga tun on` NameError crash (undefined VPS) fixed -> VPS_IP.
+- H2: subscription URLs restricted to http/https (file:// local read).
+- H3: diana feed tags sanitized (no colons/spaces in tags).
+- C1: staged core updates atomic (pid-tmp+replace); cmd_update probes
+  STAGED_BIN when BIN missing.
+- C2: uninstall --purge backup archive chmod 0600 (held keys).
+- C3: tarfile.extractall filter='data' (traversal guard).
+- I1: clash subs no longer traceback without PyYAML — clean message.
+- A1: strategy help lists 'port'; menu dead entries removed earlier.
+- A2: shipped doroga.service pinned identical to units() template.
+- Tests 61 -> 68 (all findings regression-pinned).
+
 ## v1.8.23 — redundancy/empty-tail audit (2026-12-18)
 
 Full-stack audit, prompted by a production-readiness question. Found and fixed:

@@ -556,11 +556,15 @@ class TestUninstallFlow(unittest.TestCase):
             open(os.path.join(doroga.APP, 'doroga.py'), 'w').write('x')
             # hide the backup so the unit test doesn't litter the real home
             with mock.patch.object(__import__('tarfile'), 'open') as mopen:
-                class TF:
-                    def __enter__(self): return self
-                    def __exit__(self, *a): return False
-                    def add(self, *a, **k): pass
-                mopen.return_value = TF()
+                def _open(path, *a, **k):
+                    with open(path, 'w') as f:  # make the archive real so chmod 600 works
+                        f.write('x')
+                    class TF:
+                        def __enter__(self): return self
+                        def __exit__(self, *a): return False
+                        def add(self, *a, **k): pass
+                    return TF()
+                mopen.side_effect = _open
                 with mock.patch.object(doroga.subprocess, 'run'):
                     doroga.cmd_uninstall(purge=True)
             self.assertFalse(os.path.exists(doroga.APP), 'purge must remove the app dir')
@@ -781,24 +785,83 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertIn("sel_default = 'doroga-sb' if 'doroga-sb' in sel_members", py)
 
     def test_awg_strategy_edits_engine_config(self):
-        """v1.8.23: `strategy awg junk/padding` must edit the ENGINE
-        config (awg-engine.json, what the engine actually runs) - the
-        old target (awg-client1.conf) was an empty tail: the command
-        restarted the engine after changing a file it never reads."""
+        """v1.8.24: `strategy awg junk/padding` must edit the awg
+        ENDPOINT in awg-engine.json with the amnezia-box fork keys
+        (jc/jmin/jmax, s1) — the old names (junk_packet_*) belong to no
+        schema any fork or upstream accepts, and the old target file
+        (awg-client1.conf) was never read by the engine."""
         py = open(os.path.join(self.src_dir, 'doroga.py')).read()
         self.assertNotIn('awg-client1', py,
                          'legacy client conf is not read by the engine')
+        self.assertNotIn('junk_packet_count', py,
+                         'fork schema uses jc/jmin/jmax, not junk_packet_*')
         self.assertIn("conf = os.path.join(APP, 'awg-engine.json')", py)
-        self.assertIn('junk_packet_count', py)
-        self.assertIn('junk_packet_min_size', py)
-        self.assertIn('junk_packet_max_size', py)
-        self.assertIn('init_packet_junk_size', py)
+        self.assertIn("ep.get('type') == 'awg'", py)
+        self.assertIn("('jc', 'jmin', 'jmax')", py)
+        self.assertIn("setkey('s1'", py)
     def test_menu_no_dead_strategy_entries(self):
         """The strategy menu must not advertise removed per-provider
         commands (reality sni/fp writes, mux on/off)."""
         py = open(os.path.join(self.src_dir, 'doroga.py')).read()
         self.assertNotIn("5) mux on/off", py)
         self.assertNotIn("reality (sni/fp)", py)
+
+    def test_tun_on_no_undefined_name(self):
+        """v1.8.24 (H1): 'doroga tun on' printed a NameError (undefined
+        VPS) on the happy path; must reference VPS_IP."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertNotIn('% VPS)', py)
+        self.assertIn('% VPS_IP)', py)
+
+    def test_sub_add_scheme_gate(self):
+        """v1.8.24 (H2): subscription URLs are restricted to http/https
+        (file:// and friends would read local files into the pipeline)."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertIn("parsed.scheme not in ('http', 'https')", py)
+
+    def test_sub_backup_archive_private(self):
+        """v1.8.24 (C2): the uninstall --purge backup archive holds
+        keys — must be 0600, never world-readable."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('purged: app dir removed')
+        blk = py[i-600:i]
+        self.assertIn('os.chmod(bak, 0o600)', blk)
+
+    def test_core_staging_atomic_and_guarded(self):
+        """v1.8.24 (C1): staged core updates use pid-tmp+os.replace
+        (never a half-written binary visible to a concurrent build),
+        and cmd_update probes STAGED_BIN when BIN is missing."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertIn('_tmp = f"{STAGED_BIN}.{os.getpid()}.tmp"', py)
+        self.assertIn("os.replace(_tmp, STAGED_BIN)", py)
+        self.assertIn("probe_bin = STAGED_BIN if os.path.exists(STAGED_BIN) else BIN", py)
+
+    def test_yaml_dependency_guarded(self):
+        """v1.8.24 (I1): clash-format subs must not traceback on boxes
+        without PyYAML (install.sh installs no pip deps)."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('import yaml')
+        blk = py[i-100:i+300]
+        self.assertIn('except ImportError', blk)
+        self.assertIn('clash-no-yaml', blk)
+
+    def test_diana_tags_sanitized(self):
+        """v1.8.24 (H3): untrusted diana feed tags are sanitized to
+        [\\w-] before entering the config (no colons/spaces in tags)."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertIn("'4D-' + re.sub(r'[^\\w-]', '', o.get('tag', 'x'))[:38]", py)
+        self.assertNotIn("'4D: ' + o.get('tag', '')[:40]", py)
+
+    def test_shipped_core_unit_matches_template(self):
+        """A2: doroga.service ships in three copies (repo file,
+        install.sh copy, units() template) — pin them identical."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find("'doroga.service':")
+        template = py[i:py.find("''' ", i)]
+        unit_file = open(os.path.join(self.src_dir, 'doroga.service')).read()
+        self.assertIn(unit_file.split('\n\n[Install]')[0].strip(),
+                      template,
+                      'shipped doroga.service drifted from units() template')
 
     def test_rootsetup_fails_without_vps_ip(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()

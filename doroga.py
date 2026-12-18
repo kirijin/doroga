@@ -388,6 +388,11 @@ def cmd_log(n=30):
 # ---------------- build ----------------
 
 def fetch(url, cache, timeout=60):
+    # refuse non-http(s) even if a hand-edited registry sneaks one in
+    _u = urlparse(url)
+    if _u.scheme not in ('http', 'https') or not _u.hostname:
+        print(f"WARN: refusing non-http(s) fetch URL: {url[:60]}")
+        return b''
     try:
         resp = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout)
         data = resp.read(10 * 1024 * 1024)  # 10MB cap
@@ -515,7 +520,11 @@ def detect_and_convert(body, prefix):
                 for o in (outbs or []) if isinstance(o, dict) and o.get('type') in keep and o.get('server')]
         return res, 'singbox'
     if s.startswith('proxies:') or '\nproxies:' in s:
-        import yaml
+        try:
+            import yaml
+        except ImportError:
+            print("clash-format subscription needs PyYAML — install it: pipx install pyyaml  (or pip3 install --user pyyaml)")
+            return [], 'clash-no-yaml'
         y = yaml.safe_load(s) or {}
         res = [c for c in (clash_to_singbox(p, prefix) for p in y.get('proxies', [])) if c]
         return res, 'clash'
@@ -557,6 +566,11 @@ def cmd_sub(args):
         url = args[1] if len(args) > 1 else _read('subscription URL: ')
         name = (args[2] if len(args) > 2 else _read('tier name [auto-used as auto-<name>]: ')) or ''
         name = re.sub(r'[^\w-]', '', name.lower()) or 'sub' + str(len(reg) + 1)
+        # only http/https — file:// and other schemes would let a sub URL
+        # read local files into the pipeline
+        parsed = urlparse(url)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+            print("FAIL: subscription URL must be http(s) — refusing scheme", repr(parsed.scheme)); sys.exit(1)
         # probe + detect before saving
         import urllib.request as _ur
         try:
@@ -625,7 +639,8 @@ def cmd_build(force=False):
         if o['server'] in dseen:
             continue
         dseen.add(o['server'])
-        o['tag'] = '4D: ' + o.get('tag', '')[:40]
+        # untrusted feed: sanitize the tag (clash-api paths + config safety)
+        o['tag'] = '4D-' + re.sub(r'[^\w-]', '', o.get('tag', 'x'))[:38] or '4D-node'
         diana_nodes.append(o)
 
     vps_xhttp = None
@@ -955,11 +970,11 @@ def cmd_update():
         except Exception as e:
             print(f"WARN: {dst} refresh failed (keeping installed):", e)
 
-    cur = None
-    if not os.path.exists(BIN) and not os.path.exists(STAGED_BIN):
+    probe_bin = STAGED_BIN if os.path.exists(STAGED_BIN) else BIN
+    if not os.path.exists(probe_bin):
         print("core: no local sing-box binary yet — install it first (re-run the installer); rules refreshed above")
         return
-    r = sh([BIN, 'version'], 15)
+    r = sh([probe_bin, 'version'], 15)
     m = re.search(r'sing-box version (\S+)', r.stdout)
     if m: cur = m.group(1)
     if not cur or cur == 'unknown':
@@ -1000,7 +1015,7 @@ def cmd_update():
             shutil.rmtree(tmp, ignore_errors=True)
             return False
         with tarfile.open(tgz) as t:
-            t.extractall(tmp)
+            t.extractall(tmp, filter='data')  # reject absolute/traversal member names
         inner = os.path.join(tmp, f"sing-box-{tagv}-linux-amd64", 'sing-box')
         newv = None
         if os.path.exists(inner):
@@ -1010,7 +1025,9 @@ def cmd_update():
         if newv != tagv:
             print("WARN: new binary invalid - keeping current")
         elif working():
-            shutil.copy2(inner, STAGED_BIN)
+            _tmp = f"{STAGED_BIN}.{os.getpid()}.tmp"
+            shutil.copy2(inner, _tmp)
+            os.replace(_tmp, STAGED_BIN)  # atomic: a concurrent build can never see a half-written core
             _atomic_write(PENDING, json.dumps({"reason": "update"}))
             print("connection alive: core update DEFERRED (staged; applies on next dead window)")
         else:
@@ -1077,6 +1094,7 @@ def cmd_uninstall(purge=False):
         bak = os.path.expanduser(f'~/doroga-config-backup-{os.getuid()}.tar.gz')
         with __import__('tarfile').open(bak, 'w:gz') as t:
             t.add(APP, arcname='doroga')
+        os.chmod(bak, 0o600)  # the archive holds keys/credentials — never world-readable
         if os.path.islink(CLI_LINK):
             os.remove(CLI_LINK)
         shutil.rmtree(APP)
@@ -1157,7 +1175,7 @@ def cmd_tun(arg):
     # --- safeguard 3: engines must be reachable targets outside the capture ---
     # (builder sets route_exclude_address for the VPS IP so side-kick engine
     #  traffic can never loop back through the TUN into the core)
-    print("loop-guard: VPS %s excluded from TUN capture (route_exclude_address)" % VPS)
+    print("loop-guard: VPS %s excluded from TUN capture (route_exclude_address)" % VPS_IP)
 
     # --- safeguard 4: stale TUN interface ---
     stale = sh(['ip', '-br', 'addr', 'show', 'doroga0'], 10)
@@ -1288,21 +1306,22 @@ def cmd_strategy(args):
             print("no awg-engine.json — provision the AWG engine config first"); sys.exit(1)
         def setkey(k, v):
             eng = json.load(open(conf))
+            # the amnezia-box fork schema: awg is an ENDPOINT (type "awg")
+            # carrying the junk params; route.final routes traffic to its tag
+            eps = eng.get('endpoints', [])
             changed = False
-            for o in eng.get('outbounds', []):
-                if o.get('type') == 'amneziawg' and k not in o:
-                    o[k] = None  # insert key position (value overwritten below)
-                if o.get('type') == 'amneziawg' or k in o:
-                    o[k] = v
+            for ep in eps:
+                if ep.get('type') == 'awg':
+                    ep[k] = v
                     changed = True
-            # fallback: top-level engine field (older layout)
             if not changed:
-                eng[k] = v
+                print("WARN: no awg endpoint in %s (schema: \"endpoints\": [{\"type\": \"awg\", ...}])" % conf); sys.exit(1)
+            # keep route final pointing at the awg endpoint tag
+            eng.setdefault('route', {})['final'] = eps[0].get('tag', 'awg')
             _atomic_write(conf, json.dumps(eng, indent=1))
         if param == 'junk':
             if len(vals) < 3: print("usage: doroga strategy awg junk <jc> <jmin> <jmax>"); sys.exit(1)
-            for k, v in zip(('junk_packet_count', 'junk_packet_min_size',
-                             'junk_packet_max_size'), vals):
+            for k, v in zip(('jc', 'jmin', 'jmax'), vals):
                 setkey(k, int(v))
             print(f"AWG junk: jc={vals[0]} jmin={vals[1]} jmax={vals[2]} | restarting engine")
             sh(['systemctl', '--user', 'restart', 'doroga-awg.service'], 15)
@@ -1310,7 +1329,7 @@ def cmd_strategy(args):
             return
         if param == 'padding':
             if not vals: print("usage: doroga strategy awg padding <int>"); sys.exit(1)
-            setkey('init_packet_junk_size', int(vals[0]))
+            setkey('s1', int(vals[0]))
             print("AWG padding ->", vals[0], "| restarting engine")
             sh(['systemctl', '--user', 'restart', 'doroga-awg.service'], 15)
             print("engine:", sh(['systemctl', '--user', 'is-active', 'doroga-awg.service'], 5).stdout.strip())
@@ -1375,7 +1394,7 @@ def cmd_strategy(args):
         print("  there is no provider-wide mux toggle in v1.8.20+.")
         return
 
-    print("unknown protocol:", proto, "| known: zapret reality awg mux"); sys.exit(1)
+    print("unknown protocol:", proto, "| known: zapret reality awg port mux"); sys.exit(1)
 
 
 def cmd_restart():

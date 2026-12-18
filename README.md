@@ -110,6 +110,30 @@ The engines carry **IP-only destinations**: the main core resolves every
 hostname through Quad9 DoH first, because the amnezia-box fork's internal
 DNS resolver is broken. SOCKS v4 enforces that contract by protocol.
 
+**The AWG engine config (`awg-engine.json`) uses the amnezia-box fork
+schema** — AWG is an `endpoint`, not an outbound type:
+
+```json
+{
+  "endpoints": [{
+    "type": "awg", "tag": "awg",
+    "private_key": "YOUR_PRIVATE_KEY",
+    "address": ["10.0.0.2/24"], "mtu": 1408,
+    "jc": 10, "jmin": 1, "jmax": 3,
+    "peers": [{"address": "VPS_IP", "port": 51820,
+                "public_key": "SERVER_PUBLIC_KEY",
+                "allowed_ips": ["0.0.0.0/0"]}]
+  }],
+  "outbounds": [{"type": "direct", "tag": "direct"}],
+  "route": {"final": "awg"}
+}
+```
+
+`doroga strategy awg junk <jc> <jmin> <jmax>` and `padding <s1>` rewrite
+these endpoint fields and restart the engine. The shipped core is the
+amnezia-box fork built with `with_awg` + `with_clash_api` — a stock
+upstream sing-box rejects this config (no awg endpoint type).
+
 > [!NOTE]
 > ShadowTLS v3 was dropped in v1.6.0: Rostelecom's DPI blocked it on both
 > protocol-level, not IP-reputation. AWG rides UDP, which the DPI leaves alone.
