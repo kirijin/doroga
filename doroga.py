@@ -1058,18 +1058,26 @@ def cmd_uninstall(purge=False):
         p = os.path.join(UNIT_DIR, name)
         if os.path.exists(p):
             os.remove(p)
-    if os.path.islink(CLI_LINK):
-        os.remove(CLI_LINK)
     subprocess.run(['systemctl', '--user', 'daemon-reload'])
     print("uninstalled: units removed, timers stopped")
     if purge:
+        if not os.path.exists(APP):
+            print("app dir already absent; nothing to back up or purge")
+            if os.path.islink(CLI_LINK):
+                os.remove(CLI_LINK)
+            return
         bak = os.path.expanduser(f'~/doroga-config-backup-{os.getuid()}.tar.gz')
         with __import__('tarfile').open(bak, 'w:gz') as t:
             t.add(APP, arcname='doroga')
+        if os.path.islink(CLI_LINK):
+            os.remove(CLI_LINK)
         shutil.rmtree(APP)
         print(f"purged: app dir removed; config backed up to {bak}")
     else:
-        print(f"work files kept in {APP} (use 'doroga uninstall --purge' to remove them)")
+        # keep the CLI link: 'doroga uninstall --purge' must stay runnable
+        # (removing it here made the printed instruction impossible to run,
+        # and the user's --purge never executed -> config gone WITHOUT backup)
+        print(f"work files kept in {APP} (run 'doroga uninstall --purge' to remove them; CLI kept)")
 
 # ---------------- dispatch ----------------
 

@@ -490,3 +490,59 @@ class TestFreshInstallSelector(unittest.TestCase):
         self.assertIn('if awg_socks_member else', blk)
         self.assertIn('"doroga-sb"]', blk)
 
+
+class TestUninstallFlow(unittest.TestCase):
+    """F1 regression: plain uninstall must keep the CLI link and app dir so
+    the PRINTED purge instruction ('doroga uninstall --purge') stays
+    runnable. The old code removed the link first, so --purge failed at
+    the shell, the backup never ran, and the user's manual rm -rf
+    destroyed the config without the promised backup (found via the
+    real uninstall sequence in the user's fish history + VM demo)."""
+
+    def test_plain_uninstall_keeps_cli_link(self):
+        import doroga
+        d = tempfile.mkdtemp()
+        try:
+            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            doroga.APP = os.path.join(d, '.doroga')
+            doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
+            os.makedirs(doroga.APP)
+            os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
+            os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
+            open(os.path.join(doroga.APP, 'doroga.py'), 'w').write('x')
+            try:
+                with mock.patch.object(doroga.subprocess, 'run'):
+                    doroga.cmd_uninstall(purge=False)
+                self.assertTrue(os.path.islink(doroga.CLI_LINK), 'CLI link must survive plain uninstall')
+                self.assertTrue(os.path.exists(doroga.APP), 'app dir must survive plain uninstall')
+            finally:
+                doroga.APP, doroga.CLI_LINK = old_app, old_link
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_purge_removes_link_and_backs_up(self):
+        import doroga
+        d = tempfile.mkdtemp()
+        try:
+            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            doroga.APP = os.path.join(d, '.doroga')
+            doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
+            os.makedirs(doroga.APP)
+            os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
+            os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
+            open(os.path.join(doroga.APP, 'doroga.py'), 'w').write('x')
+            # hide the backup so the unit test doesn't litter the real home
+            with mock.patch.object(__import__('tarfile'), 'open') as mopen:
+                class TF:
+                    def __enter__(self): return self
+                    def __exit__(self, *a): return False
+                    def add(self, *a, **k): pass
+                mopen.return_value = TF()
+                with mock.patch.object(doroga.subprocess, 'run'):
+                    doroga.cmd_uninstall(purge=True)
+            self.assertFalse(os.path.exists(doroga.APP), 'purge must remove the app dir')
+            self.assertFalse(os.path.islink(doroga.CLI_LINK), 'purge must remove the CLI link')
+            doroga.APP, doroga.CLI_LINK = old_app, old_link
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
