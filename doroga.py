@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """doroga — headless VPN: single-entry lifecycle CLI.
 
 All work files live in the app dir (~/.doroga). Units in
@@ -810,6 +811,8 @@ def cmd_watchdog():
         except Exception:
             state = {'tier': 'doroga-sb', 'ticks': 0}
             notify("watchdog state corrupt — reset to defaults")
+    if state.get('tier') not in ORDER:
+        state['tier'] = 'doroga-sb'  # stale tier name from a removed tier
     state['ticks'] += 1
     try:
         sel = api('/proxies/sel').get('now', 'doroga-sb')
