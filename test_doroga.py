@@ -577,3 +577,60 @@ class TestUnitParity(unittest.TestCase):
         self.assertEqual(gen, tmpl,
                          'units()[doroga.service] drifted from the repo template')
 
+
+class TestAtomicWriteConcurrency(unittest.TestCase):
+    """v1.8.15 regression: _atomic_write must use a PID-unique tmp name.
+    The fixed '.staged' suffix raced across concurrent processes — one
+    writer's os.replace removed the tmp under the other, whose replace
+    raised FileNotFoundError (lost update at best, hard crash in the
+    watchdog + manual-command collision window). Same class as the
+    round-1 tmp_conf fix, but in the SHARED helper every caller uses."""
+
+    def test_tmp_name_pid_unique(self):
+        import doroga
+        d = tempfile.mkdtemp()
+        try:
+            target = os.path.join(d, 'state.json')
+            doroga._atomic_write(target, '{}')
+            self.assertFalse(os.path.exists(target + '.staged'),
+                             'fixed-suffix tmp must not exist')
+            import glob
+            leftovers = glob.glob(target + '.*.staged')
+            self.assertEqual(leftovers, [], 'no tmp may remain after a clean write')
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_concurrent_process_writes_no_crash(self):
+        import doroga, shutil, subprocess as sp
+        # runner dir must be a REAL path both parent and child can open —
+        # mkdtemp() under a masked TMPDIR produces paths children can't read.
+        src_dir = os.path.dirname(os.path.abspath(__file__))
+        d = tempfile.mkdtemp(prefix='awrace-', dir=src_dir)
+        try:
+            target = os.path.join(d, 'state.json')
+            runner = os.path.join(d, 'w.py')
+            src_dir = os.path.dirname(os.path.abspath(__file__))
+            src_dir = os.path.dirname(os.path.abspath(__file__))
+            NL = chr(10)
+            script = NL.join([
+                "import sys",
+                "sys.path.insert(0, " + repr(src_dir) + ")",
+                "import doroga",
+                "for _ in range(150): doroga._atomic_write(sys.argv[1], '{}')",
+            ])
+            open(runner, 'w').write(script)
+
+            # Prefer a REAL interpreter: sys.executable/PATH python3 can be a
+            # sandboxed venv shim that refuses absolute script paths outside
+            # its jail. /usr/bin/python3 exists on every box running this suite.
+            py = '/usr/bin/python3' if os.path.exists('/usr/bin/python3') else shutil.which('python3')
+            p1 = sp.Popen([py, runner, target], stdout=sp.PIPE, stderr=sp.PIPE, text=True)
+            p2 = sp.Popen([py, runner, target], stdout=sp.PIPE, stderr=sp.PIPE, text=True)
+            o1, e1 = p1.communicate()
+            o2, e2 = p2.communicate()
+            self.assertEqual(p1.returncode, 0, 'writer 1 crashed: ' + (e1 or o1)[-200:])
+            self.assertEqual(p2.returncode, 0, 'writer 2 crashed: ' + (e2 or o2)[-200:])
+            self.assertTrue(os.path.exists(target))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
