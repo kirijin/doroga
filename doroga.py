@@ -1457,7 +1457,10 @@ def cmd_reality_direct(args):
             # to the service state alone rather than crashing on the count.
             r = sh(['/usr/sbin/nft', 'list', 'chain', 'ip', 'doroga_reality_direct', 'output'], 5)
             n = r.stdout.count('dport') if r.returncode == 0 else -1
-            print("rules:", n if n >= 0 else '(unavailable: /usr/sbin/nft not readable)')
+            if n >= 0:
+                print("rules:", n)
+            else:
+                print("rules: (nft needs root — run: sudo nft list chain ip doroga_reality_direct output)")
         return
     root_setup = os.path.join(APP, 'root-setup.sh')
     if act == 'install':
