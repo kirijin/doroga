@@ -1,17 +1,20 @@
 [Unit]
-Description=zapret DPI evasion (nfqws, multi-VPS ipset)
+Description=zapret DPI evasion (nfqws, optional; AWG udp lane only)
 After=network.target
 
 [Service]
 Type=simple
-ExecStartPre=/usr/sbin/iptables -t mangle -I OUTPUT -p tcp --dport 8443 -j NFQUEUE --queue-num 200
-ExecStartPre=/usr/sbin/iptables -t mangle -I OUTPUT -p tcp --dport 8444 -j NFQUEUE --queue-num 200
+# OPTIONAL component (strictly manual per doroga policy).
+# Desyncs ONLY the AWG udp lane (51820). The REALITY ports (8443 XHTTP /
+# 8444 TCP) are deliberately NOT desynced: the fake,disorder2+badseq
+# desync corrupts raw REALITY ClientHello handshakes (they fall back to
+# the dest and the client hangs). Established sessions only survived
+# because keepalives pass through the desync — new connections died.
+# REALITY is served direct via the doroga-alpha-bypass unit instead.
 ExecStartPre=/usr/sbin/iptables -t mangle -I OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 200
 ExecStart=/usr/local/bin/doroga-nfqws --qnum=200 --dpi-desync=fake,disorder2 --dpi-desync-fooling=badseq --dpi-desync-autottl --dpi-desync-split-pos=1 --ipset=/usr/local/bin/doroga-ipset
 Restart=always
 RestartSec=5
-ExecStopPost=/usr/sbin/iptables -t mangle -D OUTPUT -p tcp --dport 8443 -j NFQUEUE --queue-num 200
-ExecStopPost=/usr/sbin/iptables -t mangle -D OUTPUT -p tcp --dport 8444 -j NFQUEUE --queue-num 200
 ExecStopPost=/usr/sbin/iptables -t mangle -D OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 200
 
 [Install]

@@ -33,7 +33,7 @@ tar -xzf "$TMP/doroga.tar.gz" -C "$TMP"
 
 # --- deploy scripts and units (never overwrites secrets/configs if re-running) ---
 mkdir -p "$APP/bin" "$HOME/.config/systemd/user"
-for f in doroga.py root-setup.sh zapret.service zapret-ipset; do
+for f in doroga.py root-setup.sh zapret.service zapret-ipset doroga-alpha-bypass.service; do
     [ -f "$TMP/$f" ] && install -m 644 "$TMP/$f" "$APP/$f"
 done
 chmod +x "$APP/doroga.py" "$APP/root-setup.sh" 2>/dev/null || true
@@ -62,6 +62,27 @@ FETCH_BIN() {  # $1=name  $2=exec flag
 FETCH_BIN sing-box 755
 FETCH_BIN xray 755
 FETCH_BIN nfqws 755
+
+# --- nfqws shared library (dynamic dep; the wrapper sets LD_LIBRARY_PATH) ---
+if [ -f "$APP/libs/libnetfilter_queue.so.1" ]; then
+    say "nfqws lib present (keeping existing)"
+else
+    say "fetching nfqws library: libnetfilter_queue.so.1"
+    mkdir -p "$APP/libs"
+    if [ "$TAG" = "latest" ]; then
+        LURL="$REPO/releases/latest/download/libnetfilter_queue.so.1"
+    else
+        LURL="$REPO/releases/download/$TAG/libnetfilter_queue.so.1"
+    fi
+    if curl -fsSL "$LURL" -o "$APP/libs/libnetfilter_queue.so.1.part"; then
+        mv "$APP/libs/libnetfilter_queue.so.1.part" "$APP/libs/libnetfilter_queue.so.1"
+        chmod 644 "$APP/libs/libnetfilter_queue.so.1"
+        say "  lib: $(wc -c < "$APP/libs/libnetfilter_queue.so.1") bytes"
+    else
+        say "FAIL: cannot fetch $LURL (zapret will not run until resolved)"
+        rm -f "$APP/libs/libnetfilter_queue.so.1.part"
+    fi
+fi
 
 # --- deployment config: VPS IP (hosts.json, never committed) ---
 # NOTE: prompting goes through /dev/tty, NEVER the script pipe — under
@@ -131,7 +152,7 @@ systemctl --user daemon-reload
 say ""
 say "== deployed =="
 say "next steps:"
-say "  1. sudo bash $APP/root-setup.sh              # one sudo prompt: TUN caps (core)"
+say "  1. sudo bash $APP/root-setup.sh              # one sudo prompt: TUN caps + REALITY bypass"
 say "  2. doroga build                              # build config from subs"
 say "  3. doroga install && doroga start            # enable timers (watchdog/build/update) + start"
 say "  4. doroga status                             # up and healthy"

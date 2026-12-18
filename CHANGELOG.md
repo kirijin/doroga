@@ -1,5 +1,24 @@
 # doroga changelog
 
+## v1.8.19 — production REALITY bypass + zapret lane fix (2026-12-18)
+
+- NEW doroga-alpha-bypass.service (installed by DEFAULT in root-setup):
+  root nft unit marks VPS tcp 8443/8444 with fwmark 0x2024 at priority
+  mangle-1 — REALITY handshakes go DIRECT before any tunnel prematch
+  chain (Throne, doroga-awg) can capture them into a broken hairpin.
+  Parameterized from hosts.json VPS_IP at root-setup time. CLI:
+  `doroga bypass status|install|remove`.
+- zapret.service FIXED: desyncs ONLY udp/51820 (AWG lane). The
+  fake,disorder2,badseq desync corrupted raw REALITY ClientHellos on
+  8443/8444 — new handshakes hung (established sessions only survived
+  via keepalives). root-setup purges legacy TCP NFQUEUE rules on
+  upgrade (migration from pre-v1.8.19 installs).
+- install.sh now fetches libnetfilter_queue.so.1 into $APP/libs (the
+  nfqws wrapper needs it; previously the lib was never shipped, so
+  --zapret could not run on a fresh install).
+- 54 tests (was 45): bypass unit/root-setup semantics, zapret lane
+  guard, lib-fetch regression, CLI dispatch.
+
 ## v1.8.18 — immaculate pass (2026-12-18)
 
 - DEFAULT_PORTS single source of truth (was literal + 2 fallbacks).

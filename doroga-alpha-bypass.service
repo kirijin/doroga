@@ -1,0 +1,20 @@
+[Unit]
+Description=doroga: VPS REALITY bypass (direct 8443/8444, no tunnel capture)
+# REALITY handshakes to the VPS on 8443/8444 must NOT ride any VPN tunnel:
+# route hooks that capture unmarked traffic into a tunnel (e.g. a TUN that
+# ends at this very VPS) make the handshake hairpin and die. This unit marks
+# those flows 0x2024 (= direct, main table) at priority mangle-1, before
+# Throne/sing-box-style prematch chains at mangle+1. Also REQUIRED: zapret
+# must not desync the REALITY ports (it corrupts the raw ClientHello) — the
+# shipped zapret.service desyncs only udp/51820.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/doroga-alpha-bypass.sh
+ExecStop=/usr/sbin/nft delete table ip doroga_alpha_bypass
+
+[Install]
+WantedBy=multi-user.target
