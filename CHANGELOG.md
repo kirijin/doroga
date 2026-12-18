@@ -1,5 +1,14 @@
 # doroga changelog
 
+## v1.8.7 — BMad round 2: fresh-install degradations (2026-12-18)
+
+- B1 status, B4 update, B5 check: fresh-install tracebacks replaced
+  with clean actionable messages (missing config / missing binary).
+- B2 strategy zapret set: /etc write now staged + applied via sudo
+  install — preset switching only ever worked for root.
+- B3 sub add: EOF guard for headless/piped invocation.
+- TestFreshInstallGuard: 3 tests; api() guard mutation caught red.
+
 ## v1.8.6 — BMad fuckup-matrix audit (2026-12-18)
 
 - B1 (Critical): default unpinned one-liner 404'd all three core
