@@ -1287,8 +1287,7 @@ def cmd_strategy(args):
     # ---------- port (local listen ports) ----------
     if proto == 'port':
         lp_path = os.path.join(APP, 'local_ports.json')
-        ports = {"mixed": 20808, "awg": 18394, "xhttp": 18396}
-        if os.path.exists(lp_path): ports.update(json.load(open(lp_path)))
+        ports = _local_ports()
         if not param or param == 'list':
             print("local listen ports (what your apps connect to):")
             for k, v in ports.items(): print(f"  {k:8s} {v}")

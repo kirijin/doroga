@@ -337,6 +337,9 @@ class TestCorruptStateAndAuth(unittest.TestCase):
                 ports = doroga._local_ports()
                 self.assertEqual(ports['mixed'], 20808)
                 self.assertEqual(ports['awg'], 18394)
+                # the strategy-port block must resolve via the same guarded path
+                cmd = '\n'.join(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read().splitlines())
+                self.assertNotIn("json.load(open(lp_path))", cmd)
             finally:
                 doroga.APP = old
         finally:
