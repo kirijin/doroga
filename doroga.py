@@ -838,8 +838,14 @@ def cmd_build(force=False):
 
 
 def _atomic_write(path, payload):
-    """Write payload atomically: tmp + os.replace, 0600."""
-    tmp = path + '.staged'
+    """Write payload atomically: unique tmp + os.replace, 0600.
+
+    The tmp name MUST be pid-unique: a fixed suffix (.staged) made two
+    concurrent writers race on the same tmp — one's os.replace removed
+    the file under the other, whose replace then raised FileNotFoundError
+    (and a silent lost update at best). Same class as the round-1
+    tmp_conf fix; fixed here in the shared helper so every caller inherits it."""
+    tmp = f"{path}.{os.getpid()}.staged"
     with open(tmp, 'w') as f:
         f.write(payload)
     os.chmod(tmp, 0o600)
