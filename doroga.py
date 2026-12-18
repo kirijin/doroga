@@ -96,7 +96,11 @@ UA = {'User-Agent': 'Mozilla/5.0'}
 # ---------------- helpers ----------------
 
 def load_cfg():
-    return json.load(open(CONF))
+    try:
+        return json.load(open(CONF))
+    except Exception as e:
+        print(f"config.json unreadable ({e}) — run: doroga build  (or restore from backup)")
+        sys.exit(1)
 
 def api(path, method='GET', body=None):
     if not os.path.exists(CONF):
@@ -122,10 +126,16 @@ def api(path, method='GET', body=None):
 
 def probe(timeout=8):
     port = _local_ports().get('mixed', 20808)
-    r = subprocess.run(['curl', '-s', '--socks5-hostname', f'127.0.0.1:{port}',
-                        '--max-time', str(timeout), 'https://ifconfig.me'],
-                       capture_output=True, text=True, timeout=timeout + 3)
-    return r.stdout.strip()
+    for url in ('https://ifconfig.me', 'https://api.ipify.org'):
+        try:
+            r = subprocess.run(['curl', '-s', '--socks5-hostname', f'127.0.0.1:{port}',
+                                '--max-time', str(timeout), url],
+                               capture_output=True, text=True, timeout=timeout + 3)
+            if r.stdout.strip():
+                return r.stdout.strip()
+        except Exception:
+            continue
+    return ''
 
 def working():
     """True if the CURRENT tunnel passes traffic — never touch the hot path
@@ -163,8 +173,11 @@ def sh(args, timeout=60):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 def notify(msg):
-    subprocess.Popen(['notify-send', '-u', 'critical', 'doroga', msg],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        subprocess.Popen(['notify-send', '-u', 'critical', 'doroga', msg],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        pass  # headless box without notify-send — never take the watchdog down
 
 def units():
     return {
@@ -896,7 +909,10 @@ def cmd_update():
             path = os.path.join(RULES, dst)
             oldb = open(path, 'rb').read() if os.path.exists(path) else b''
             if sha(new) != sha(oldb):
-                open(path, 'wb').write(new)
+                _tmp = f"{path}.{os.getpid()}.tmp"
+                with open(_tmp, 'wb') as f:
+                    f.write(new)
+                os.replace(_tmp, path)
                 changed = True
                 print("rule-set updated:", dst)
         if not changed:
@@ -917,7 +933,10 @@ def cmd_update():
             path = os.path.join(RULES, dst)
             oldb = open(path, 'rb').read() if os.path.exists(path) else b''
             if sha(new) != sha(oldb):
-                open(path, 'wb').write(new)
+                _tmp = f"{path}.{os.getpid()}.tmp"
+                with open(_tmp, 'wb') as f:
+                    f.write(new)
+                os.replace(_tmp, path)
                 changed = True
                 print("rule-set updated:", dst)
         except Exception as e:
