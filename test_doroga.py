@@ -439,3 +439,37 @@ class TestTimerAndProbeHardening(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+
+class TestWriteAndInputHardening(unittest.TestCase):
+    """Round-5 gates: fetch-without-cache must not raise, engine config
+    writes atomic, sni validated before persist, rule fetches atomic."""
+
+    def test_fetch_missing_cache_returns_empty(self):
+        import doroga
+        d = tempfile.mkdtemp()
+        try:
+            data = doroga.fetch('http://127.0.0.1:1/nope', os.path.join(d, 'c.json'), timeout=3)
+            self.assertEqual(data, b'')
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_engine_config_write_atomic(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
+        self.assertNotIn("json.dump(c, open(ep, 'w')", src)
+        self.assertIn("_atomic_write(ep, json.dumps(c, indent=1))", src)
+
+    def test_sni_validated(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
+        self.assertIn('invalid SNI domain', src)
+        import doroga
+        with self.assertRaises(SystemExit):
+            doroga.cmd_strategy(['reality', 'sni', 'bad domain!!'])
+
+    def test_rule_fetch_atomic(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
+        start = src.index("('refilter-domains'")
+        end = src.index("if not os.path.exists(fp):", start)
+        blk = src[start:end]
+        self.assertIn('os.replace(_tmp, fp)', blk)
+        self.assertNotIn("open(fp, 'wb')", blk)
+
