@@ -1,6 +1,6 @@
 """Tests for doroga's pure functions: URI parser, format converter, detection.
 Run: python3 ~/.doroga/test_doroga.py"""
-import json, os, sys, unittest
+import json, os, subprocess, sys, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault('HOME', os.path.dirname(os.path.abspath(__file__)))
@@ -190,3 +190,30 @@ class TestFetchCap(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestExecutableEntry(unittest.TestCase):
+    """The file must stay directly executable: shebang present, CLI runs bare.
+
+    Regression: v1.8.2's docstring rewrite dropped line 1 (#!/usr/bin/env
+    python3). Direct `doroga ...` then executed via bash -> syntax errors,
+    and the systemd timer services failed every tick (Exec format error)
+    for three releases while manual `python3 doroga.py` tests stayed green.
+    """
+
+    def test_shebang_present(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')
+        with open(path) as f:
+            first = f.readline().rstrip('\n')
+        self.assertEqual(first, '#!/usr/bin/env python3',
+                         'doroga.py line 1 must be the shebang (direct-exec entry)')
+
+    def test_bare_execution_invokes_cli(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')
+        r = subprocess.run([sys.executable, path, 'bogus-command'],
+                           capture_output=True, text=True, timeout=30)
+        # unknown command -> usage printed to stdout, rc=1 (no traceback)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('Subcommands:', r.stdout)
+        self.assertNotIn('Traceback', r.stderr)
+
