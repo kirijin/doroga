@@ -57,6 +57,7 @@ doroga status                # selector, tier health, exit IP
 doroga switch sb             # tiers: sb, awg, 4diana, us, de, se, auto-<sub>
 doroga test deep             # real-traffic matrix through every tier
 doroga build force           # regenerate config (subs, rules, tiers)
+doroga install             # enable units + timers (watchdog/build/update)
 doroga update                # rule-sets; auto-updates the core when possible
 doroga start | stop | restart
 doroga tun on | off | status

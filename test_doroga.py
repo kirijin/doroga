@@ -634,3 +634,26 @@ class TestAtomicWriteConcurrency(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+
+class TestInstallerSteps(unittest.TestCase):
+    """A (round 10): the printed quick-start must include the timer-enabling
+    step (`doroga install`) — install.sh stages units but never enables
+    timers, and if the printed steps omit the enabling command, set-and-
+    forget silently never activates (the F1 lesson: printed instructions
+    are a surface contract)."""
+
+    def test_installer_prints_timer_enable_step(self):
+        src_dir = os.path.dirname(os.path.abspath(__file__))
+        inst = open(os.path.join(src_dir, 'install.sh')).read()
+        # pin the printed COMMAND LINE, not the bare substring — "doroga
+        # installer" in the header comment matches the naive check.
+        self.assertIn('say "  3. doroga install && doroga start', inst,
+                      'install.sh next-steps must tell the user to enable timers')
+        self.assertIn('enable timers (watchdog/build/update)', inst)
+
+    def test_readme_mentions_install(self):
+        src_dir = os.path.dirname(os.path.abspath(__file__))
+        readme = open(os.path.join(src_dir, 'README.md'), encoding='utf-8').read()
+        self.assertIn('doroga install', readme,
+                      'README quick-start must include the timer-enabling step')
+
