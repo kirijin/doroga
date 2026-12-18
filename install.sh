@@ -64,10 +64,23 @@ FETCH_BIN xray 755
 FETCH_BIN nfqws 755
 
 # --- deployment config: VPS IP (hosts.json, never committed) ---
+# NOTE: prompting goes through /dev/tty, NEVER the script pipe — under
+# `curl | sh` stdin IS the script; a plain `read` consumes the script's
+# own tail and writes garbage into hosts.json (found in a Debian 13 VM
+# vacuum test: file contained the literal line "next steps:").
+ask_var() {  # $1=name $2=prompt $3=env-var override (POSIX sh: no ${!} indirection)
+    eval "$1=\${$3:-}"          # trust env override if set (dash-safe)
+    [ -n "$(eval echo \"\$$1\")" ] && return 0
+    if { printf "%s: " "$2" >/dev/tty; } 2>/dev/null; then
+        IFS= read -r "$1" </dev/tty 2>/dev/null || true
+        return 0
+    fi
+    return 1  # headless, no env override
+}
 if [ ! -f "$APP/hosts.json" ]; then
-    printf "VPS IP: "
-    IFS= read -r HVPS
-    [ -n "$HVPS" ] || die "VPS IP is required"
+    if ! ask_var HVPS "VPS IP" DOROGA_VPS || [ -z "$HVPS" ]; then
+        die "no tty and DOROGA_VPS unset; create $APP/hosts.json first (echo '{\"vps\": \"IP\"}' > $APP/hosts.json) or re-run interactively"
+    fi
     printf '{"vps": "%s"}\n' "$HVPS" > "$APP/hosts.json"
 fi
 chmod 600 "$APP/hosts.json" 2>/dev/null || true
@@ -75,8 +88,9 @@ HVPS=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.do
 
 # --- secrets: prompt only if absent (re-runs keep existing config) ---
 if [ ! -f "$APP/aeza_identity.json" ]; then
-    printf "client UUID (from your VPS x-ui client entry): "
-    IFS= read -r UUID
+    if ! ask_var UUID "client UUID (from your VPS x-ui client entry)" DOROGA_UUID || [ -z "$UUID" ]; then
+        die "no tty and DOROGA_UUID unset; create $APP/aeza_identity.json first (echo '{\"uuid\": \"...\"}' > $APP/aeza_identity.json) or re-run interactively"
+    fi
     printf '{"uuid": "%s"}\n' "$UUID" > "$APP/aeza_identity.json"
 fi
 chmod 600 "$APP"/aeza_identity.json 2>/dev/null || true

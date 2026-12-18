@@ -241,6 +241,7 @@ class TestLocalPortResolution(unittest.TestCase):
         doroga.subprocess.run = fake_run
         try:
             # simulate a user-configured mixed port
+            os.makedirs(doroga.APP, exist_ok=True)  # hermetic: APP may not exist
             lp = os.path.join(doroga.APP, 'local_ports.json')
             had = os.path.exists(lp)
             old = open(lp).read() if had else None
@@ -472,4 +473,20 @@ class TestWriteAndInputHardening(unittest.TestCase):
         blk = src[start:end]
         self.assertIn('os.replace(_tmp, fp)', blk)
         self.assertNotIn("open(fp, 'wb')", blk)
+
+
+class TestFreshInstallSelector(unittest.TestCase):
+    """B6 regression: the selector must not reference doroga-awg when
+    awg-engine.json is absent — sing-box 'check' PASSES such a config
+    but 'run' dies: FATAL dependency[doroga-awg] not found for
+    outbound[sel]. Every fresh user without AWG hit this at install
+    step 'doroga start' (found in the Debian 13 VM vacuum test)."""
+
+    def test_selector_members_conditional(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
+        i = src.find('sel_members = ')
+        self.assertGreater(i, 0, 'builder must build sel_members conditionally')
+        blk = src[i:i+200]
+        self.assertIn('if awg_socks_member else', blk)
+        self.assertIn('"doroga-sb"]', blk)
 

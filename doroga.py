@@ -691,9 +691,10 @@ def cmd_build(force=False):
             old = {}
     secret = old.get('experimental', {}).get('clash_api', {}).get('secret') or \
         ''.join(random.choice('abcdef0123456789') for _ in range(24))
+    sel_members = ["doroga-sb"] + (["doroga-awg"] if awg_socks_member else []) + \
+                   ["auto-diana"] + [g['tag'] for g in country_groups]
     sel = {"type": "selector", "tag": "sel",
-           "outbounds": ["doroga-sb", "doroga-awg", "auto-diana"] +
-                        [g['tag'] for g in country_groups],
+           "outbounds": sel_members,
            "default": "doroga-sb", "interrupt_exist_connections": False}
     # ---------- rule-sets (runetfreedom, local .srs) ----------
     rule_set_defs, rs_route_rules, rs_dns_rules = [], [], []
