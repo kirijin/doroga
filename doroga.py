@@ -109,7 +109,8 @@ def api(path, method='GET', body=None):
         raise
 
 def probe(timeout=8):
-    r = subprocess.run(['curl', '-s', '--socks5-hostname', '127.0.0.1:20808',
+    port = _local_ports().get('mixed', 20808)
+    r = subprocess.run(['curl', '-s', '--socks5-hostname', f'127.0.0.1:{port}',
                         '--max-time', str(timeout), 'https://ifconfig.me'],
                        capture_output=True, text=True, timeout=timeout + 3)
     return r.stdout.strip()
@@ -321,7 +322,8 @@ def _test_deep():
         try:
             api('/proxies/' + urllib.parse.quote('sel'), 'PUT', {'name': tier})
             time.sleep(1.5)
-            r = subprocess.run(['curl', '-s', '--socks5-hostname', '127.0.0.1:20808', '--max-time', '10',
+            port = _local_ports().get('mixed', 20808)
+            r = subprocess.run(['curl', '-s', '--socks5-hostname', f'127.0.0.1:{port}', '--max-time', '10',
                                  '-o', '/dev/null', '-w', '%{http_code}|%{time_total}',
                                  'https://www.youtube.com/generate_204'], capture_output=True, text=True, timeout=14)
             code, secs = (r.stdout.strip() + '|-').split('|')[:2]
@@ -1000,11 +1002,11 @@ def cmd_install():
     print("installed: units + timers enabled; CLI at", CLI_LINK)
 
 def cmd_uninstall(purge=False):
-    subprocess.run(['systemctl', '--user', 'stop',
-                     'doroga.service', 'doroga-watchdog.timer', 'doroga-build.timer', 'doroga-update.timer'])
-    subprocess.run(['systemctl', '--user', 'disable',
-                     'doroga.service', 'doroga-watchdog.timer', 'doroga-build.timer', 'doroga-update.timer'])
-    for name in units():
+    engine_units = ('doroga-awg.service', 'doroga-xhttp.service')
+    all_units = ('doroga.service', 'doroga-watchdog.timer', 'doroga-build.timer', 'doroga-update.timer') + engine_units
+    subprocess.run(['systemctl', '--user', 'stop', *all_units])
+    subprocess.run(['systemctl', '--user', 'disable', *all_units])
+    for name in set(units()) | set(engine_units):
         p = os.path.join(UNIT_DIR, name)
         if os.path.exists(p):
             os.remove(p)
@@ -1285,10 +1287,15 @@ def cmd_strategy(args):
                 c = json.load(open(ep))
                 c['inbounds'][0]['listen_port'] = new
                 json.dump(c, open(ep, 'w'), indent=1); os.chmod(ep, 0o600)
-            unit = {'awg': 'doroga-awg.service', 'xhttp': 'doroga-xhttp.service'}[tr]
-            sh(['systemctl', '--user', 'restart', unit], 15)
-            st = sh(['systemctl', '--user', 'is-active', unit], 5)
-            print(f"engine {eng} listen_port -> {new} | {unit}: {st.stdout.strip()}")
+                unit = {'awg': 'doroga-awg.service', 'xhttp': 'doroga-xhttp.service'}[tr]
+                if os.path.exists(os.path.join(UNIT_DIR, unit)):
+                    sh(['systemctl', '--user', 'restart', unit], 15)
+                    st = sh(['systemctl', '--user', 'is-active', unit], 5)
+                    print(f"engine {eng} listen_port -> {new} | {unit}: {st.stdout.strip()}")
+                else:
+                    print(f"engine {eng} listen_port -> {new} | unit {unit} not installed (staged)")
+            else:
+                print(f"engine {eng} config missing; port {new} saved for later install")
         print(f"{tr} local port -> {new} | rebuilding (never-interrupt guard applies)")
         cmd_build(force=True)
         return

@@ -217,3 +217,41 @@ class TestExecutableEntry(unittest.TestCase):
         self.assertIn('Subcommands:', r.stdout)
         self.assertNotIn('Traceback', r.stderr)
 
+
+class TestLocalPortResolution(unittest.TestCase):
+    """port-configured probes: probe() and test-deep must probe the port the
+    user configured (strategy port), not a hardcoded 20808.
+
+    Regression: after `doroga strategy port mixed 5050`, the watchdog
+    kept probing 20808 -> saw the healthy tunnel as dead -> escalated
+    tiers / restarted the live core. Mutant check: suite had zero
+    assertions on this mechanism.
+    """
+
+    def test_probe_uses_local_ports(self):
+        import doroga
+        calls = []
+
+        def fake_run(args, *a, **k):
+            calls.append(args)
+            class R: stdout = '1.2.3.4'; returncode = 0
+            return R()
+        real_run = doroga.subprocess.run
+        doroga.subprocess.run = fake_run
+        try:
+            # simulate a user-configured mixed port
+            lp = os.path.join(doroga.APP, 'local_ports.json')
+            had = os.path.exists(lp)
+            old = open(lp).read() if had else None
+            import json
+            with open(lp, 'w') as f: json.dump({'mixed': 5050}, f)
+            try:
+                doroga.probe(3)
+            finally:
+                if had: open(lp, 'w').write(old)
+                else: os.remove(lp)
+        finally:
+            doroga.subprocess.run = real_run
+        self.assertEqual(calls[0][2], '--socks5-hostname')
+        self.assertIn('127.0.0.1:5050', calls[0])
+

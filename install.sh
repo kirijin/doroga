@@ -47,7 +47,11 @@ FETCH_BIN() {  # $1=name  $2=exec flag
         say "core binary present: $1 (keeping existing)"
     else
         say "fetching core binary: $1"
-        BURL="$REPO/releases/download/$TAG/$1-linux-amd64"
+        if [ "$TAG" = "latest" ]; then
+            BURL="$REPO/releases/latest/download/$1-linux-amd64"
+        else
+            BURL="$REPO/releases/download/$TAG/$1-linux-amd64"
+        fi
         curl -fsSL "$BURL" -o "$APP/bin/$1.part" || { say "FAIL: cannot fetch $1 from $BURL"; rm -f "$APP/bin/$1.part"; return 1; }
         mv "$APP/bin/$1.part" "$APP/bin/$1"
         chmod $2 "$APP/bin/$1"
