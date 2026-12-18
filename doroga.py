@@ -633,7 +633,20 @@ def cmd_build(force=False):
         sub = {'outbounds': []}
     diana_cands = [o for o in sub.get('outbounds', [])
                    if o.get('type') == 'vless' and (o.get('tls') or {}).get('enabled') and not is_ru(o.get('tag', ''))]
-    diana_cands.sort(key=lambda o: 0 if (o.get('tls') or {}).get('reality', {}).get('enabled') else 1)
+    # order: REALITY first, and among them prefer OBSCURE decoy SNIs.
+    # Well-known decoy SNIs (python.org, cloudflare.com, ...) get hijacked
+    # by SNI-sniffing TUN stacks on the local host (reality verification
+    # failed — proven live vs cdn-usa.peregrine-sub.net same feed), so
+    # the tier survives on sniffing hosts without changing anything for
+    # hosts without one.
+    _WELLKNOWN = ('python.org', 'cloudflare.com', 'apple.com', 'microsoft.com',
+                  'google.com', 'nvidia.com', 'discord.com', 'oracle.com', 'yahoo.com')
+    def _diana_key(o):
+        if not (o.get('tls') or {}).get('reality', {}).get('enabled'):
+            return 2
+        sni = (o.get('tls') or {}).get('server_name', '')
+        return 0 if not any(w in sni for w in _WELLKNOWN) else 1
+    diana_cands.sort(key=_diana_key)
     diana_nodes, dseen = [], set()
     for o in diana_cands:
         if o['server'] in dseen:
