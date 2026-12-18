@@ -722,7 +722,8 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertIn('server_port', rs,
                       'must read reality outbound ports from the config')
         # fallback defaults are fine, but the derivation path must exist
-        self.assertIn('8443,8444', rs)
+        self.assertIn(':8443', rs)
+        self.assertIn(':8444', rs)
 
     def test_zapret_ipset_generated_not_shipped(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
@@ -739,8 +740,29 @@ class TestRealityDirectSemantics(unittest.TestCase):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
         # the opening `$(python3 ... <<'PYEOF'` must NOT carry a closing ) on
         # the same line; the `)` must be on its own line after PYEOF
-        self.assertIn("PORTS=\\$(python3 - \"\\$VPS_IP\" <<'PYEOF' 2>/dev/null\n", rs)
+        self.assertIn("PAIRS=\\$(python3 - \"\\$VPS_IP\" <<'PYEOF' 2>/dev/null\n", rs)
         self.assertIn('PYEOF\n)', rs)
+
+    def test_arbitrary_remote_ports_supported(self):
+        """v1.8.22: the reality-direct derivation must handle ANY
+        remote ports and ANY server: (a) all reality-enabled outbounds
+        from both config.json and xray-engine.json, (b) an override
+        file ~/.doroga/doroga-reality-ports (port or ip,port lines),
+        (c) refresh subcommand so rule changes apply without reboot."""
+        rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        # multi-server: derivation must NOT filter by the install VPS
+        self.assertIn("pairs.add((o['server'], o.get('server_port')))", rs)
+        self.assertIn("pairs.add((addr, obp))", rs)
+        # override file with both bare port and ip,port forms
+        self.assertIn("doroga-reality-ports", rs)
+        self.assertIn("ip, p = line.split(',', 1)", rs)
+        self.assertIn("pairs.add((vps, int(line)))", rs)
+        # per-pair rule emission at mangle-1
+        self.assertIn("${p%%:*}", rs)
+        self.assertIn("${p##*:}", rs)
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertIn("'refresh'", py)
+        self.assertIn("sudo + ['restart', 'doroga-reality-direct']", py)
 
     def test_rootsetup_fails_without_vps_ip(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
