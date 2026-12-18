@@ -1,5 +1,18 @@
 # doroga changelog
 
+## v1.8.21 — reality-direct heredoc fix (2026-12-18)
+
+- v1.8.20's generated /usr/local/bin/doroga-reality-direct.sh was
+  broken: the `$(python3 <<'PYEOF' ...)` command substitution closed
+  on the same line as the heredoc opener, so sh executed the python
+  body as shell commands and the unit crashed on start. Fixed: the
+  closing `)` now sits on its own line after the PYEOF terminator.
+- VM-verified derived-ports logic: with a config.json containing
+  reality outbounds at 7777/8888 (plus a reality-disabled node and a
+  non-VPS reality node), the unit marks exactly 7777+8888 to the VPS —
+  provider-agnostic derivation, no hardcoded ports.
+- Tests 56 -> 57 (heredoc wellformedness regression guard).
+
 ## v1.8.20 — provider-agnostic build (2026-12-18)
 
 - REMOVED all provider-specific surface: the aeza static REALITY node,

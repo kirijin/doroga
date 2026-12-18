@@ -732,6 +732,16 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertNotIn('82.118.227.175', ipset)
         self.assertNotIn('147.45.79.228', ipset)
 
+    def test_generated_script_heredoc_wellformed(self):
+        """v1.8.21: the derived-ports heredoc must close its $(...)
+        substitution AFTER the terminator line, or sh executes the python
+        body as shell commands and the unit dies (v1.8.20 release bug)."""
+        rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        # the opening `$(python3 ... <<'PYEOF'` must NOT carry a closing ) on
+        # the same line; the `)` must be on its own line after PYEOF
+        self.assertIn("PORTS=\\$(python3 - \"\\$VPS_IP\" <<'PYEOF' 2>/dev/null\n", rs)
+        self.assertIn('PYEOF\n)', rs)
+
     def test_rootsetup_fails_without_vps_ip(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
         self.assertIn('ERROR: no VPS IP', rs)
