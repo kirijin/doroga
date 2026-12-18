@@ -1,5 +1,17 @@
 # doroga changelog
 
+## v1.8.8 — BMad round 3: corrupt state + auth + interrupts (2026-12-18)
+
+- B1 local_ports.json: guarded read (defaults + WARN on corrupt),
+  atomic strategy-port write — the non-atomic write was the
+  corruption source; every probe/test/strategy tracebacked on a
+  truncated file.
+- B2 api(): 401/403 (stale secret) and URLError (core down) now
+  clean messages + rc=1 instead of tracebacks.
+- B3 test deep: selector restore in a finally — Ctrl-C no longer
+  leaves the stack on a random tier.
+- TestCorruptStateAndAuth (3 tests); B1-guard mutation caught red.
+
 ## v1.8.7 — BMad round 2: fresh-install degradations (2026-12-18)
 
 - B1 status, B4 update, B5 check: fresh-install tracebacks replaced
