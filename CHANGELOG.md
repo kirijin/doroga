@@ -1,5 +1,24 @@
 # doroga changelog
 
+## v1.8.6 — BMad fuckup-matrix audit (2026-12-18)
+
+- B1 (Critical): default unpinned one-liner 404'd all three core
+  binaries — FETCH_BIN built releases/download/latest/... but GitHub
+  only expands 'latest' in releases/latest/download/... (the tarball
+  fetch had the right form). Only pinned-tag installs worked; the
+  E2E always pinned, so the default path was never probed. Fixed +
+  demonstrated unpinned.
+- B2: uninstall leaked engines — doroga-awg.service / -xhttp.service
+  stayed enabled and running after uninstall (tunnel up, unit
+  survives reboot). Now torn down with the core.
+- B3: strategy port on a never-installed engine unit claimed a
+  restart that never happened; now tolerates missing unit/config.
+- B4: probe()/test-deep hardcoded 127.0.0.1:20808 — after a port
+  change the watchdog probed the stale port, saw a HEALTHY tunnel
+  as dead and escalated/restarted the live core (never-interrupt
+  blind spot). Both resolve the configured port now; regression
+  gate added (mutant check: suite had zero assertions before).
+
 ## v1.8.5 — CRITICAL: restored the shebang (2026-12-18)
 
 - The v1.8.2 docstring rewrite dropped line 1 (#!/usr/bin/env python3):
