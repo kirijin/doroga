@@ -1,5 +1,13 @@
 # doroga changelog
 
+## v1.8.17 — printed-instruction fix + escalation proof (2026-12-18)
+
+- A: quick-start steps now include `doroga install` (the only timer-
+  enabling command). TestInstallerSteps pins the printed line.
+- Live watchdog escalation proven: dead tier -> ladder through all
+  ORDER incl. engine holes -> ALL TIERS DEAD, service left up ->
+  recovery on firewall restore.
+
 ## v1.8.16 — correction release (2026-12-18)
 
 - v1.8.15 claimed TestAtomicWrite tests it never shipped (class-name
