@@ -1,5 +1,18 @@
 # doroga changelog
 
+## v1.8.27 — VPS baseline never optional (2026-12-18)
+
+- Second-provider live test found: adding an override entry replaced
+  the entire derived set, silently dropping the install VPS 8443/8444
+  marks (primary provider's REALITY lanes unprotected). Baseline is now
+  added unconditionally; derived/override entries ADD providers and can
+  never remove the primary.
+
+## v1.8.26 — root-nft hint (2026-12-18)
+
+- `doroga reality-direct status` prints the exact sudo nft command when
+  nft requires root (this host) instead of a dead-end "not readable".
+
 ## v1.8.25 — legacy-unit migration (2026-12-18)
 
 - root-setup now retires the pre-v1.8.24 hand-built unit name
