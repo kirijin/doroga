@@ -159,10 +159,17 @@ sudo bash ~/.doroga/root-setup.sh --zapret
 ```
 
 `nfqws` (bol-van zapret v72.13, built from source) then runs as a system
-service, steering packets for the VPS IPs through an NFQUEUE: fake packets
-poison the DPI's inspection, `disorder2` defeats reassembly, `autottl`
-adapts to your hop distance. It covers **both** TCP (the REALITY handshake)
-and UDP (the AWG handshake): transparent to every application.
+service, steering **UDP 51820 (the AWG lane)** through an NFQUEUE: fake
+packets poison the DPI's inspection, `disorder2` defeats reassembly,
+`autottl` adapts to your hop distance.
+
+> [!IMPORTANT]
+> zapret desyncs **only** the AWG udp lane. The REALITY ports (8443 XHTTP
+> / 8444 TCP) are deliberately excluded: the `fake,disorder2+badseq`
+> split corrupts the raw REALITY ClientHello, so new handshakes fall back
+> to the dest and hang (established sessions merely survive on keepalives).
+> REALITY inbound traffic is instead kept direct by the **bypass unit**
+> (see below). Do not re-add `--dport 8443/8444` to the desync.
 
 > [!WARNING]
 > zapret is a system-wide packet filter: while it is active it also affects
@@ -175,6 +182,25 @@ and UDP (the AWG handshake): transparent to every application.
 > `doroga strategy zapret list` shows the active desync strategy and the
 > five presets. Switching presets rewrites the service file and prints the
 > one-liner to apply it.
+
+## REALITY bypass (installed by default)
+
+`root-setup.sh` (the one-sudo-prompt step, no flags) always installs
+`doroga-alpha-bypass.service` — a root nft unit marking TCP 8443/8444 to
+the VPS IP with fwmark `0x2024` at priority mangle-1, i.e. **direct**,
+before any tunnel's prematch chain can capture the traffic.
+
+Why: a TUN whose own endpoint is the VPS (Throne, doroga's AWG engine)
+would otherwise capture unmarked REALITY flows into a hairpin that can
+never complete the handshake. The bypass marks the same flows `0x2024`
+that established TUN stacks use for their own direct traffic, so REALITY
+always rides the main table.
+
+```console
+doroga bypass status     # unit state + live rule count
+doroga bypass install    # (re)run root-setup.sh
+doroga bypass remove     # sudo systemctl disable --now the unit
+```
 
 ## Architecture
 

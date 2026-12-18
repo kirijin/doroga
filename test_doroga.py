@@ -651,9 +651,89 @@ class TestInstallerSteps(unittest.TestCase):
                       'install.sh next-steps must tell the user to enable timers')
         self.assertIn('enable timers (watchdog/build/update)', inst)
 
+    def test_installer_fetches_nfqws_lib(self):
+        src_dir = os.path.dirname(os.path.abspath(__file__))
+        inst = open(os.path.join(src_dir, 'install.sh')).read()
+        self.assertIn('libnetfilter_queue.so.1', inst,
+                      'install.sh must fetch the nfqws shared library')
+        self.assertIn('$APP/libs', inst,
+                      'lib must land in the app dir the wrapper scans')
+
     def test_readme_mentions_install(self):
         src_dir = os.path.dirname(os.path.abspath(__file__))
         readme = open(os.path.join(src_dir, 'README.md'), encoding='utf-8').read()
         self.assertIn('doroga install', readme,
                       'README quick-start must include the timer-enabling step')
 
+
+
+class TestBypassAndZapretSemantics(unittest.TestCase):
+    """v1.8.19: REALITY 8443/8444 must go DIRECT (bypass unit, default in
+    root-setup), and zapret must NEVER desync the REALITY ports (the
+    fake,disorder2 split corrupts raw REALITY ClientHellos — the round-11
+    fix that made TCP+XHTTP lanes work)."""
+
+    def setUp(self):
+        self.src_dir = os.path.dirname(os.path.abspath(__file__))
+
+    def test_bypass_unit_shipped(self):
+        unit = open(os.path.join(self.src_dir, 'doroga-alpha-bypass.service')).read()
+        self.assertIn('doroga_alpha_bypass', unit)
+        self.assertIn('doroga-alpha-bypass.sh', unit,
+                      'unit must exec the generated nft script')
+        # the mangle-1 priority (before tunnel prematch) lives in the script
+        # that root-setup.sh generates
+        rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        self.assertIn('mangle - 1', rs,
+                      'bypass must run BEFORE tunnel prematch chains')
+
+    def test_rootsetup_installs_bypass_by_default(self):
+        rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        # bypass install must be OUTSIDE the --zapret gate (before the WANT_ZAPRET check)
+        zi = rs.find('WANT_ZAPRET')
+        bi = rs.find('1b. REALITY bypass')
+        self.assertGreater(zi, 0)
+        self.assertGreater(bi, 0)
+        self.assertLess(bi, rs.find('if [ "$WANT_ZAPRET" = "0" ]'),
+                        'bypass install must NOT be gated behind --zapret')
+        self.assertIn('doroga-alpha-bypass.service', rs)
+        self.assertIn('0x00002024', rs)
+        self.assertIn('8444', rs)
+        self.assertIn('8443', rs)
+
+    def test_rootsetup_migrates_legacy_tcp_desync(self):
+        rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        self.assertIn('dport 8443 -j NFQUEUE', rs,
+                      'root-setup must purge legacy TCP-desync rules')
+        self.assertIn('dport 8443 -j NFQUEUE --queue-num 200 2>/dev/null || true',
+                      rs, 'cleanup must tolerate absence')
+        self.assertIn('pre-v1.8.19', rs)
+
+    def test_rootsetup_fails_without_vps_ip(self):
+        rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        self.assertIn('ERROR: no VPS IP', rs)
+
+    def test_shipped_zapret_has_no_tcp_desync(self):
+        z = open(os.path.join(self.src_dir, 'zapret.service')).read()
+        self.assertNotIn('dport 8443', z,
+                         'zapret must not desync XHTTP 8443 (kills REALITY handshakes)')
+        self.assertNotIn('dport 8444', z,
+                         'zapret must not desync TCP 8444 (kills REALITY handshakes)')
+        self.assertIn('dport 51820', z,
+                      'zapret keeps the AWG udp lane')
+
+    def test_installer_ships_bypass_unit(self):
+        inst = open(os.path.join(self.src_dir, 'install.sh')).read()
+        self.assertIn('doroga-alpha-bypass.service', inst,
+                      'install.sh must copy the bypass unit to the app dir')
+
+    def test_cli_has_bypass_command(self):
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertIn("'bypass': cmd_bypass", py)
+        self.assertIn('def cmd_bypass', py)
+        self.assertIn('bypass status|install|remove', py)
+
+    def test_readme_documents_bypass(self):
+        readme = open(os.path.join(self.src_dir, 'README.md'), encoding='utf-8').read()
+        self.assertIn('REALITY bypass', readme)
+        self.assertIn('doroga bypass status', readme)

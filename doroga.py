@@ -24,6 +24,7 @@ Subcommands:
   sub add|list|remove     custom subscription registry
   zapret status|install|on|off   lifecycles the (manual-only) desync service
   awg status|install|on|off      lifecycles the (on-demand) AWG engine
+  bypass status|install|remove   REALITY direct-bypass unit (root-setup core)
 """
 import base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
 import urllib.error
@@ -1432,6 +1433,39 @@ def cmd_zapret(args):
     print("usage: doroga zapret status|install|on|off"); sys.exit(1)
 
 
+def cmd_bypass(args):
+    """REALITY-bypass lifecycle (root unit; installed by root-setup.sh).
+    Keeps VPS :8443/:8444 REALITY traffic DIRECT (fwmark 0x2024) so tunnel
+    capture never hairpins the handshake. Required whenever a TUN owns the
+    main table (Throne, doroga-awg). zapret must NOT desync these ports.
+    doroga bypass status|install|remove"""
+    act = args[0] if args else 'status'
+    if act == 'status':
+        st = sh(['systemctl', 'is-active', 'doroga-alpha-bypass'], 5).stdout.strip()
+        print("bypass:", st or 'inactive')
+        if st == 'active':
+            # nft may not be on the user PATH (usually /usr/sbin) — fall back
+            # to the service state alone rather than crashing on the count.
+            r = sh(['/usr/sbin/nft', 'list', 'chain', 'ip', 'doroga_alpha_bypass', 'output'], 5)
+            n = r.stdout.count('dport') if r.returncode == 0 else -1
+            print("rules:", n if n >= 0 else '(unavailable: /usr/sbin/nft not readable)')
+        return
+    root_setup = os.path.join(APP, 'root-setup.sh')
+    if act == 'install':
+        if not os.path.exists(root_setup):
+            print("no root-setup.sh at", root_setup); sys.exit(1)
+        print("running: sudo bash", root_setup)
+        r = sh(['sudo', 'bash', root_setup], 300)
+        print(r.stdout.strip()[-300:])
+        return
+    if act == 'remove':
+        sudo = ['sudo', 'systemctl']
+        sh(sudo + ['disable', '--now', 'doroga-alpha-bypass'], 30)
+        print("bypass: removed (unit disabled)")
+        return
+    print("usage: doroga bypass status|install|remove"); sys.exit(1)
+
+
 def cmd_awg(args):
     """AWG engine lifecycle (on-demand; not part of the default install).
     doroga awg status|install|on|off"""
@@ -1607,7 +1641,7 @@ def main():
          'install': cmd_install, 'tun': cmd_tun,
          'stop': cmd_stop, 'start': cmd_start, 'restart': cmd_restart,
          'strategy': cmd_strategy, 'sub': cmd_sub,
-         'zapret': cmd_zapret, 'awg': cmd_awg}
+         'zapret': cmd_zapret, 'awg': cmd_awg, 'bypass': cmd_bypass}
     if cmd == 'uninstall':
         cmd_uninstall(purge='--purge' in sys.argv)
     elif cmd == 'check':
@@ -1629,7 +1663,7 @@ def main():
             cmd_build(force=(arg == 'force'))
         elif cmd == 'test':
             cmd_test(arg or '')
-        elif cmd in ('zapret', 'awg'):
+        elif cmd in ('zapret', 'awg', 'bypass'):
             m[cmd](sys.argv[2:])
         else:
             m[cmd]()
