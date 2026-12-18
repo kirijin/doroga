@@ -186,9 +186,9 @@ Description=doroga — headless VPN (sb > awg > diana)
 After=network.target
 
 [Service]
-ExecStart={CLI_LINK} run
+ExecStart=%h/.doroga/bin/sing-box run -c %h/.doroga/config.json
 Restart=always
-RestartSec=3
+RestartSec=5
 
 [Install]
 WantedBy=default.target
@@ -1037,7 +1037,9 @@ def cmd_update():
 # ---------------- install / uninstall ----------------
 
 def cmd_install():
-    assert os.path.exists(CONF), f"no config at {CONF} - populate the app dir first"
+    if not os.path.exists(CONF):
+        print(f"no config at {CONF} - run: doroga build  (or re-run the installer)")
+        sys.exit(1)
     os.makedirs(os.path.dirname(CLI_LINK), exist_ok=True)
     if os.path.islink(CLI_LINK) or os.path.exists(CLI_LINK):
         os.remove(CLI_LINK)
@@ -1303,7 +1305,7 @@ def cmd_strategy(args):
                 txt = _re.sub(rf'^({k}\s*=\s*).*$', rf'\g<1>{v}', txt, count=1, flags=_re.M)
             else:
                 txt += f"\n{k} = {v}\n"
-            open(conf, 'w').write(txt)
+            _atomic_write(conf, txt)
         if param == 'junk':
             if len(vals) < 3: print("usage: doroga strategy awg junk <jc> <jmin> <jmax>"); sys.exit(1)
             for k, v in zip(('Jc', 'Jmin', 'Jmax'), vals): setkey(k, v)
