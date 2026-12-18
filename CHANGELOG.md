@@ -1,5 +1,15 @@
 # doroga changelog
 
+## v1.8.13 — uninstall flow fix (2026-12-18)
+
+- F1: plain uninstall removed the CLI link, so the printed
+  'doroga uninstall --purge' instruction was unexecutable — the
+  purge backup never ran and a manual rm -rf destroyed the config
+  without backup (the user's own uninstall sequence, reproduced in
+  the VM). Plain uninstall now keeps CLI + app dir; purge backs up
+  first, then removes link + app dir; absent-app purge is a no-op.
+- TestUninstallFlow (2 tests).
+
 ## v1.8.12 — VM vacuum-test fixes (2026-12-18)
 
 - B6 (Critical): fresh installs could not start the core — the
