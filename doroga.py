@@ -396,8 +396,11 @@ def fetch(url, cache, timeout=60):
         os.replace(_tmp, cache)
         return data
     except Exception as e:
-        print(f"WARN: fetch failed ({e}); using cache {cache}")
-        return open(cache, 'rb').read()
+        if os.path.exists(cache):
+            print(f"WARN: fetch failed ({e}); using cache {cache}")
+            return open(cache, 'rb').read()
+        print(f"WARN: fetch failed ({e}) and no cache at {cache} — continuing empty")
+        return b''
 
 def is_ru(tag):
     return 'RU' in tag or '\U0001F1F7\U0001F1FA' in tag
@@ -723,7 +726,10 @@ def cmd_build(force=False):
         if not os.path.exists(fp) and fname in REMOTE_RULE_SETS:
             try:
                 data = urllib.request.urlopen(urllib.request.Request(REMOTE_RULE_SETS[fname], headers=UA), timeout=90).read(10 * 1024 * 1024)  # 10MB cap
-                open(fp, 'wb').write(data)
+                _tmp = f"{fp}.{os.getpid()}.tmp"
+                with open(_tmp, 'wb') as f:
+                    f.write(data)
+                os.replace(_tmp, fp)
                 print("rule-set fetched:", fname)
             except Exception as e:
                 print(f"WARN: {fname} fetch failed, skipping:", e)
@@ -1256,7 +1262,10 @@ def cmd_strategy(args):
         params = json.load(open(pj)) if os.path.exists(pj) else {}
         if param == 'sni':
             if not vals: print("usage: doroga strategy reality sni <domain>"); sys.exit(1)
-            params['sni'] = vals[0]; _atomic_write(pj, json.dumps(params, indent=1))
+            sni = vals[0].strip().lower()
+            if not _re.fullmatch(r'[a-z0-9.-]+', sni) or '..' in sni or not sni.split('.'):
+                print("invalid SNI domain:", repr(vals[0])); sys.exit(1)
+            params['sni'] = sni; _atomic_write(pj, json.dumps(params, indent=1))
             print("REALITY SNI ->", vals[0], "| rebuilding (never-interrupt guard applies)")
             cmd_build(force=True); return
         if param == 'port':
@@ -1331,7 +1340,7 @@ def cmd_strategy(args):
             if os.path.exists(ep):
                 c = json.load(open(ep))
                 c['inbounds'][0]['listen_port'] = new
-                json.dump(c, open(ep, 'w'), indent=1); os.chmod(ep, 0o600)
+                _atomic_write(ep, json.dumps(c, indent=1))
                 unit = {'awg': 'doroga-awg.service', 'xhttp': 'doroga-xhttp.service'}[tr]
                 if os.path.exists(os.path.join(UNIT_DIR, unit)):
                     sh(['systemctl', '--user', 'restart', unit], 15)
