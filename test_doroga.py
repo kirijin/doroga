@@ -316,6 +316,22 @@ class TestFreshInstallGuard(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+
+
+    def test_install_fresh_no_traceback(self):
+        """cmd_install with no config.json must be a clean message + rc=1,
+        not an AssertionError traceback (was the v1.8.13 behavior)."""
+        d, env = self._fresh_env()
+        try:
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')
+            r = subprocess.run([sys.executable, path, 'install'], capture_output=True,
+                               text=True, timeout=60, env=env, cwd=d)
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn('Traceback', r.stdout + r.stderr)
+            self.assertIn('no config at', r.stdout)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
 class TestCorruptStateAndAuth(unittest.TestCase):
     """Degraded-state gate: corrupt local_ports + API auth failures must be
     clean messages, never tracebacks (B1/B2). Path patch + restore, no
@@ -545,4 +561,19 @@ class TestUninstallFlow(unittest.TestCase):
             doroga.APP, doroga.CLI_LINK = old_app, old_link
         finally:
             shutil.rmtree(d, ignore_errors=True)
+
+
+class TestUnitParity(unittest.TestCase):
+    """A: doroga.service exists in TWO places — the checked-in template
+    (deployed by install.sh) and units() (deployed by `doroga install`).
+    They must stay byte-identical; divergence silently changes the core's
+    exec path and restart policy depending on which command ran last."""
+
+    def test_units_matches_template(self):
+        import doroga
+        src_dir = os.path.dirname(os.path.abspath(__file__))
+        tmpl = open(os.path.join(src_dir, 'doroga.service')).read().strip()
+        gen = doroga.units()['doroga.service'].strip()
+        self.assertEqual(gen, tmpl,
+                         'units()[doroga.service] drifted from the repo template')
 
