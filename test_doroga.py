@@ -1,6 +1,6 @@
 """Tests for doroga's pure functions: URI parser, format converter, detection.
 Run: python3 ~/.doroga/test_doroga.py"""
-import json, os, subprocess, sys, unittest
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault('HOME', os.path.dirname(os.path.abspath(__file__)))
@@ -254,4 +254,63 @@ class TestLocalPortResolution(unittest.TestCase):
             doroga.subprocess.run = real_run
         self.assertEqual(calls[0][2], '--socks5-hostname')
         self.assertIn('127.0.0.1:5050', calls[0])
+
+
+class TestFreshInstallGuard(unittest.TestCase):
+    """Every CLI surface must degrade gracefully on a fresh install (no
+    config.json, no binaries) — clean message + rc=1, never a traceback.
+
+    Regression: status/api crashed FileNotFoundError (B1), update crashed
+    in the core-version probe (B4), check crashed on BIN (B5) — all three
+    from the same missing-artifact class the installer cannot satisfy until
+    the user runs build/install with network access.
+    """
+
+    def _fresh_env(self):
+        d = tempfile.mkdtemp()
+        env = os.environ.copy()
+        env['HOME'] = d
+        appdir = os.path.join(d, '.doroga')
+        os.makedirs(appdir)
+        for f, c in (('hosts.json', '{"vps": "1.2.3.4"}'),
+                     ('aeza_identity.json', '{"uuid": "x"}'),
+                     ('aeza_params.json', '{"pub": "eHl6", "sids": ["0011"]}')):
+            with open(os.path.join(appdir, f), 'w') as fh:
+                fh.write(c)
+        return d, env
+
+    def test_status_fresh_install_no_traceback(self):
+        d, env = self._fresh_env()
+        try:
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')
+            r = subprocess.run([sys.executable, path, 'status'], capture_output=True,
+                               text=True, timeout=60, env=env, cwd=d)
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn('Traceback', r.stdout + r.stderr)
+            self.assertIn('not built yet', r.stdout)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_check_fresh_install_no_traceback(self):
+        d, env = self._fresh_env()
+        try:
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')
+            r = subprocess.run([sys.executable, path, 'check'], capture_output=True,
+                               text=True, timeout=60, env=env, cwd=d)
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn('Traceback', r.stdout + r.stderr)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_update_fresh_install_no_traceback(self):
+        d, env = self._fresh_env()
+        try:
+            os.makedirs(os.path.join(d, '.doroga', 'rules'))
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')
+            r = subprocess.run([sys.executable, path, 'update'], capture_output=True,
+                               text=True, timeout=120, env=env, cwd=d)
+            self.assertEqual(r.returncode, 0, r.stdout[-200:])
+            self.assertNotIn('Traceback', r.stdout + r.stderr)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 

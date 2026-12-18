@@ -96,6 +96,9 @@ def load_cfg():
     return json.load(open(CONF))
 
 def api(path, method='GET', body=None):
+    if not os.path.exists(CONF):
+        print("doroga is not built yet — run: doroga build  (or re-run the installer)")
+        sys.exit(1)
     tok = load_cfg()['experimental']['clash_api']['secret']
     r = urllib.request.Request(BASE + path, method=method,
         data=json.dumps(body).encode() if body else None,
@@ -515,9 +518,14 @@ def cmd_sub(args):
         if not reg: print("no custom subscriptions"); return
         for s in reg: print(f"  {s['name']:14s} {s['url']}")
         return
+    def _read(msg):
+        try:
+            return input(msg).strip()
+        except EOFError:
+            print("no input available (headless) — pass the value as an argument"); sys.exit(1)
     if args[0] == 'add':
-        url = args[1] if len(args) > 1 else input('subscription URL: ').strip()
-        name = (args[2] if len(args) > 2 else input('tier name [auto-used as auto-<name>]: ').strip()) or ''
+        url = args[1] if len(args) > 1 else _read('subscription URL: ')
+        name = (args[2] if len(args) > 2 else _read('tier name [auto-used as auto-<name>]: ')) or ''
         name = re.sub(r'[^\w-]', '', name.lower()) or 'sub' + str(len(reg) + 1)
         # probe + detect before saving
         import urllib.request as _ur
@@ -905,6 +913,9 @@ def cmd_update():
             print(f"WARN: {dst} refresh failed (keeping installed):", e)
 
     cur = None
+    if not os.path.exists(BIN) and not os.path.exists(STAGED_BIN):
+        print("core: no local sing-box binary yet — install it first (re-run the installer); rules refreshed above")
+        return
     r = sh([BIN, 'version'], 15)
     m = re.search(r'sing-box version (\S+)', r.stdout)
     if m: cur = m.group(1)
@@ -1198,7 +1209,12 @@ def cmd_strategy(args):
                 base = 'ExecStart=/usr/local/bin/doroga-nfqws --qnum=200 '
                 newargs = presets[preset] + ' --ipset=/usr/local/bin/doroga-ipset'
                 txt2 = _re.sub(r'^ExecStart=.*$', base + newargs, txt2, count=1, flags=_re.M)
-            open(svc, 'w').write(txt2)
+            staged = os.path.join(APP, 'zapret.service.new')
+            open(staged, 'w').write(txt2)
+            print(f"staged new unit at {staged} (defensive copy of the live unit written via sudo)")
+            r = sh(['sudo', 'install', '-m', '644', staged, svc], 30)
+            if r.returncode != 0:
+                print("FAIL: sudo install could not update", svc); sys.exit(1)
             print(f"preset '{preset}' written to {svc}")
             print("applied to the active unit; restart with: sudo systemctl restart zapret")
             return
@@ -1538,6 +1554,11 @@ def main():
     if cmd == 'uninstall':
         cmd_uninstall(purge='--purge' in sys.argv)
     elif cmd == 'check':
+        if not os.path.exists(BIN):
+            print("no core binary at", BIN, "- build/install first (re-run the installer)")
+            sys.exit(1)
+        if not os.path.exists(CONF):
+            print("no config at", CONF, "- run: doroga build"); sys.exit(1)
         r = sh([BIN, 'check', '-c', CONF], 30)
         print("check rc:", r.returncode, r.stderr[:300]); sys.exit(r.returncode)
     elif cmd in m:
