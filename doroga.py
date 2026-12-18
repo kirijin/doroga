@@ -47,9 +47,11 @@ ORDER = ['doroga-sb', 'doroga-awg', 'auto-diana', 'auto-us', 'auto-de']
 DIANA_URL = "https://raw.githubusercontent.com/EEvanescence/4Diana/main/Singbox.json"
 
 
+DEFAULT_PORTS = {"mixed": 20808, "awg": 18394, "xhttp": 18396}
+
 def _local_ports():
     lp = os.path.join(APP, 'local_ports.json')
-    ports = {"mixed": 20808, "awg": 18394, "xhttp": 18396}
+    ports = dict(DEFAULT_PORTS)
     if os.path.exists(lp):
         try:
             ports.update(json.load(open(lp)))
@@ -125,7 +127,7 @@ def api(path, method='GET', body=None):
         sys.exit(1)
 
 def probe(timeout=8):
-    port = _local_ports().get('mixed', 20808)
+    port = _local_ports().get('mixed', DEFAULT_PORTS['mixed'])
     for url in ('https://ifconfig.me', 'https://api.ipify.org'):
         try:
             r = subprocess.run(['curl', '-s', '--socks5-hostname', f'127.0.0.1:{port}',
@@ -348,7 +350,7 @@ def _test_deep():
         try:
             api('/proxies/' + urllib.parse.quote('sel'), 'PUT', {'name': tier})
             time.sleep(1.5)
-            port = _local_ports().get('mixed', 20808)
+            port = _local_ports().get('mixed', DEFAULT_PORTS['mixed'])
             r = subprocess.run(['curl', '-s', '--socks5-hostname', f'127.0.0.1:{port}', '--max-time', '10',
                                  '-o', '/dev/null', '-w', '%{http_code}|%{time_total}',
                                  'https://www.youtube.com/generate_204'], capture_output=True, text=True, timeout=14)
