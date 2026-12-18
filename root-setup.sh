@@ -59,6 +59,13 @@ for base in ('/home', '/var/home'):
     candidates += glob.glob(base + '/*/.doroga')
 candidates += [os.path.expanduser('~/.doroga')]
 pairs = set()
+# THE VPS BASELINE IS NEVER OPTIONAL: the install VPS on the standard
+# REALITY ports (8443 XHTTP / 8444 TCP) is always marked direct. Derived
+# config outbounds and the override file ADD providers — they must never
+# replace the baseline (adding a second provider silently dropped the
+# first provider's marks; found live during a second-provider migration).
+pairs.add((vps, 8443))
+pairs.add((vps, 8444))
 for app in candidates:
     try:
         cfg = json.load(open(app + '/config.json'))

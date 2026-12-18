@@ -762,9 +762,15 @@ class TestRealityDirectSemantics(unittest.TestCase):
         remote ports and ANY server: (a) all reality-enabled outbounds
         from both config.json and xray-engine.json, (b) an override
         file ~/.doroga/doroga-reality-ports (port or ip,port lines),
-        (c) refresh subcommand so rule changes apply without reboot."""
+        (c) refresh subcommand so rule changes apply without reboot.
+        v1.8.27: the install-VPS baseline (8443/8444) is NEVER
+        optional — derived/override entries ADD to it; adding a second
+        provider must not drop the first provider's marks."""
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
         # multi-server: derivation must NOT filter by the install VPS
+        self.assertIn("pairs.add((vps, 8443))", rs)
+        self.assertIn("pairs.add((vps, 8444))", rs)
+        self.assertIn("THE VPS BASELINE IS NEVER OPTIONAL", rs)
         self.assertIn("pairs.add((o['server'], o.get('server_port')))", rs)
         self.assertIn("pairs.add((addr, obp))", rs)
         # override file with both bare port and ip,port forms
