@@ -384,3 +384,58 @@ class TestCorruptStateAndAuth(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+
+class TestTimerAndProbeHardening(unittest.TestCase):
+    """Timer-context and probe hardening (C/E/A/B, v1.8.10 round).
+    notify() must never take the watchdog down; rule writes must be
+    atomic; probe must fall through endpoints; corrupt config must be
+    a clean message."""
+
+    def test_notify_survives_missing_binary(self):
+        import doroga
+        with mock.patch.object(doroga.subprocess, 'Popen', side_effect=FileNotFoundError):
+            doroga.notify('x')  # must not raise
+
+    def test_rule_writes_atomic(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
+        start = src.index('def cmd_update')
+        nxt = src.index('\ndef ', start + 1)
+        upd = src[start:nxt]
+        # both rule-set write sites must use os.replace, none may use open(path,'wb')
+        self.assertEqual(upd.count('os.replace(_tmp, path)'), 2)
+        self.assertNotIn("open(path, 'wb').write(new)", upd)
+
+    def test_probe_falls_through_endpoints(self):
+        import doroga
+        calls = []
+        def fake_run(args, *a, **k):
+            calls.append(args)
+            class R: stdout = '' if len(calls) == 1 else '8.8.8.8'
+            return R()
+        with mock.patch.object(doroga.subprocess, 'run', fake_run):
+            out = doroga.probe(3)
+        self.assertEqual(out, '8.8.8.8')  # first endpoint empty -> second used
+        self.assertEqual(len(calls), 2)
+        self.assertIn('https://ifconfig.me', ' '.join(calls[0]))
+        self.assertIn('https://api.ipify.org', ' '.join(calls[1]))
+
+    def test_corrupt_config_clean_message(self):
+        d = tempfile.mkdtemp()
+        try:
+            env = os.environ.copy(); env['HOME'] = d
+            appdir = os.path.join(d, '.doroga'); os.makedirs(appdir)
+            with open(os.path.join(appdir, 'hosts.json'), 'w') as f:
+                f.write('{"vps": "1.2.3.4"}')
+            with open(os.path.join(appdir, 'aeza_identity.json'), 'w') as f:
+                f.write('{"uuid": "x"}')
+            with open(os.path.join(appdir, 'config.json'), 'w') as f:
+                f.write('{"experimental": {"clash_api": {"secret"')  # truncated
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')
+            r = subprocess.run([sys.executable, path, 'status'], capture_output=True,
+                               text=True, timeout=60, env=env, cwd=d)
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn('Traceback', r.stdout + r.stderr)
+            self.assertIn('config.json unreadable', r.stdout)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
