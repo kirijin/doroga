@@ -1,5 +1,11 @@
 # doroga changelog
 
+## v1.8.18 — immaculate pass (2026-12-18)
+
+- DEFAULT_PORTS single source of truth (was literal + 2 fallbacks).
+- Removed stray gitignored hosts.json from the working tree.
+- Documented path re-proven live: timers enabled + watchdog tick OK.
+
 ## v1.8.17 — printed-instruction fix + escalation proof (2026-12-18)
 
 - A: quick-start steps now include `doroga install` (the only timer-
