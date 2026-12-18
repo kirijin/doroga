@@ -1,5 +1,21 @@
 # doroga changelog
 
+## v1.8.12 — VM vacuum-test fixes (2026-12-18)
+
+- B6 (Critical): fresh installs could not start the core — the
+  selector hardcoded 'doroga-awg' but that outbound exists only
+  when awg-engine.json is provisioned. `check` passed, `run` died
+  (FATAL dependency not found). Found in a Debian 13 QEMU vacuum
+  test; every prior E2E pre-provisioned the engine or never started
+  the service. Selector members now conditional.
+- B7 (Critical): `curl | sh` + read prompts consumed the script pipe
+  and wrote garbage into hosts.json (the literal line "next steps:")
+  then tracebacked. Prompts now via /dev/tty (silent when absent),
+  DOROGA_VPS / DOROGA_UUID env overrides for headless, named failure
+  instead of corruption. dash-safe.
+- TestFreshInstallSelector gate; TestLocalPortResolution made
+  hermetic (ran from a missing-APP dir).
+
 ## v1.8.11 — BMad round 5: write-site + input hardening (2026-12-18)
 
 - B1 fetch(): missing-cache fallback no longer raises — dead network
