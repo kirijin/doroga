@@ -1,5 +1,15 @@
 # doroga changelog
 
+## v1.8.15 — atomic-write helper race (2026-12-18)
+
+- M1: _atomic_write used a fixed '.staged' tmp — concurrent
+  processes (watchdog timer + manual CLI on WSTATE/PENDING/params)
+  raced: one os.replace removed the tmp under the other
+  (FileNotFoundError, lost updates). pid-unique tmp now; the
+  round-1 fix is in the SHARED helper, not one call site.
+- Watchdog core-down: clean exit + recovery live-verified.
+- TestAtomicWrite (2 tests).
+
 ## v1.8.14 — unit-source unification (2026-12-18)
 
 - A: doroga.service unified — units() now emits the repo template
