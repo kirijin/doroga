@@ -1,5 +1,13 @@
 # doroga changelog
 
+## v1.8.16 — correction release (2026-12-18)
+
+- v1.8.15 claimed TestAtomicWrite tests it never shipped (class-name
+  collision silently skipped the append; notes overclaimed 43/43).
+  TestAtomicWriteConcurrency (2 tests) now real: pid-uniqueness
+  structural check + concurrent-process no-crash (mutation red).
+- 43/43 green.
+
 ## v1.8.15 — atomic-write helper race (2026-12-18)
 
 - M1: _atomic_write used a fixed '.staged' tmp — concurrent
