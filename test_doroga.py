@@ -1333,9 +1333,16 @@ class TestRunEnabledGate(unittest.TestCase):
         # the gate exists, tests the marker BEFORE any start
         i = py.find("AUTO-START GATE")
         self.assertGreater(i, 0, "the gate must exist")
-        blk = py[i:i+700]
+        blk = py[i:i+1100]
         self.assertIn("run_enabled", blk)
         self.assertIn("core NOT started", blk)
+        # stale-config rule (unorthodox find, 2026-12-20): a RUNNING
+        # core must be restarted on build EVEN WITHOUT the marker —
+        # never let a live process keep a pre-build config
+        self.assertIn("_is_active", blk)
+        self.assertIn("restart", blk)
+        # the marker may gate start-when-inactive only
+        self.assertIn("not os.path.exists(run_enabled) and not _is_active", blk)
         # the marker write precedes the build inside tun on
         j = py.find("mark run-enabled FIRST")
         self.assertGreater(j, 0)
@@ -1371,6 +1378,24 @@ class TestRunEnabledGate(unittest.TestCase):
         on_path = tun[off_end:]
         self.assertIn("run_enabled'), 'w').close()", on_path,
                       "tun on sets run_enabled BEFORE its build")
+
+    def test_tun_file_implies_run_enabled_migration(self):
+        """Unorthodox, 2026-12-20: hosts that enabled the TUN before
+        the run_enabled marker existed (<= v1.11.1) must keep starting —
+        the tun flag implies run-enabled; the gate materializes the
+        marker once. Without it, an upgrade would silently stop the
+        core from auto-starting."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find("AUTO-START GATE")
+        blk = py[i:i+1300]
+        self.assertIn("os.path.exists(os.path.join(APP, 'tun_enabled'))", blk)
+        self.assertIn("open(run_enabled, 'w').close()", blk)
+        self.assertIn("materialize the marker once", blk)
+        # uninstall must clear lifecycle flags so a reinstall starts fresh
+        j = py.find('def cmd_uninstall')
+        un = py[j:py.find('# ---------------- dispatch', j)]
+        self.assertIn("'run_enabled'", un)
+        self.assertIn("'tun_enabled'", un)
 
     def test_installer_pins_audited_tag(self):
         """Fork A: installers must default to a PINNED audited release,

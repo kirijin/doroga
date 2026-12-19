@@ -200,7 +200,7 @@ set -e
 stop_zapret() { systemctl stop zapret.service 2>/dev/null || true; }
 start_zapret() { systemctl start zapret.service 2>/dev/null || true; }
 cleanup() {
-  pkill -f 'nfqws --qnum=201' 2>/dev/null || true
+  [ -n "$WPID" ] && kill "$WPID" 2>/dev/null || true
   iptables -t mangle -D OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 201 2>/dev/null || true
 }
 trap cleanup EXIT TERM INT
@@ -212,14 +212,17 @@ touch {MD}/ready-0
 n=0; while [ ! -f {MD}/go-0 ] && [ ! -f {MD}/go-abort ] && [ $n -lt 300 ]; do sleep 0.2; n=$((n+1)); done
 [ -f {MD}/go-abort ] && { start_zapret; touch {MD}/done; exit 0; }
 i=0
+WPID=
 while IFS= read -r args; do
   i=$((i+1))
   iptables -t mangle -I OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 201
   {NFQ} --qnum=201 $args &
+  WPID=$!
   touch {MD}/ready-$i
   n=0; while [ ! -f {MD}/go-$i ] && [ ! -f {MD}/go-abort ] && [ $n -lt 300 ]; do sleep 0.2; n=$((n+1)); done
   [ -f {MD}/go-abort ] && break
-  pkill -f 'nfqws --qnum=201' 2>/dev/null || true
+  kill "$WPID" 2>/dev/null || true
+  WPID=
   iptables -t mangle -D OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 201 2>/dev/null || true
 done < {MD}/candidates
 start_zapret

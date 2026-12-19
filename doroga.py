@@ -180,11 +180,14 @@ def apply_pending():
         # atomic rename: safe even if the old binary is still being executed
         os.replace(STAGED_BIN, BIN)
         os.chmod(BIN, 0o755)
-    # post-swap activation: ONLY when run_enabled (post-cut semantics —
-    # a pre-cut host must not be activated by a deferred core update;
-    # the swap itself is applied so the NEXT start uses the new core)
+    # post-swap activation: restart a RUNNING core always; start an
+    # INACTIVE one only when run_enabled (pre-cut contract — a staged
+    # host must not be activated by a deferred update; the swap is
+    # applied so the NEXT start uses the new core)
     run_enabled = os.path.join(APP, 'run_enabled')
-    if not os.path.exists(run_enabled):
+    _is_active = subprocess.run(['systemctl', '--user', 'is-active', 'doroga'],
+                                 capture_output=True, text=True).stdout.strip() == 'active'
+    if not os.path.exists(run_enabled) and not _is_active:
         if PENDING and os.path.exists(PENDING):
             os.remove(PENDING)
         print("staged core applied; service NOT started (run_enabled unset)")
@@ -1068,17 +1071,23 @@ def cmd_build(force=False):
         _atomic_write(LAST_HASH, h)
         if os.path.exists(PENDING):
             os.remove(PENDING)
-        # AUTO-START GATE: only when run_enabled is set (the user's cut
-        # sequence created it — `doroga tun on` / `doroga start`). On a
-        # pre-cut host a build must NEVER start the staged core (the
-        # v1.11.1 audit found builds silently activating it; the cut
-        # decides when doroga runs).
+        # AUTO-START GATE: the marker (set by the cut actions) gates
+        # START-when-inactive — a pre-cut build must never activate the
+        # staged core. A RUNNING core is restarted REGARDLESS: a live
+        # process must never keep running the pre-build config (stale
+        # config is worse than the start semantics; found live 2026-12-20).
         run_enabled = os.path.join(APP, 'run_enabled')
-        if not os.path.exists(run_enabled):
+        # MIGRATION: hosts that enabled the TUN before the run_enabled
+        # marker existed (<= v1.11.1) already intend to run — the tun
+        # flag implies run-enabled; materialize the marker once
+        if os.path.exists(os.path.join(APP, 'tun_enabled')) and not os.path.exists(run_enabled):
+            open(run_enabled, 'w').close()
+        _is_active = subprocess.run(['systemctl', '--user', 'is-active', 'doroga.service'],
+                                     capture_output=True, text=True).stdout.strip() == 'active'
+        if not os.path.exists(run_enabled) and not _is_active:
             print("config applied; core NOT started (run_enabled unset — pre-cut staging)")
             print("  start it when ready: doroga start  (or the cut: doroga tun on)")
-        elif subprocess.run(['systemctl', '--user', 'is-active', 'doroga.service'],
-                          capture_output=True, text=True).stdout.strip() == 'active':
+        elif _is_active:
             subprocess.run(['systemctl', '--user', 'restart', 'doroga.service'])
             print("tunnel dead: config applied immediately")
         else:
@@ -1339,7 +1348,14 @@ def cmd_uninstall(purge=False):
         if os.path.exists(p):
             os.remove(p)
     subprocess.run(['systemctl', '--user', 'daemon-reload'])
-    print("uninstalled: units removed, timers stopped")
+    # lifecycle state must not survive an uninstall: a leftover
+    # run_enabled marker would auto-start the core on a future
+    # reinstall's first build (unexpected activation on a fresh box)
+    for _f in ('run_enabled', 'tun_enabled'):
+        _p = os.path.join(APP, _f)
+        if os.path.exists(_p):
+            os.remove(_p)
+    print("uninstalled: units removed, timers stopped, lifecycle flags cleared")
     if purge:
         if not os.path.exists(APP):
             print("app dir already absent; nothing to back up or purge")
@@ -1408,6 +1424,7 @@ def cmd_tun(arg):
         iface = sh(['ip', '-br', 'addr', 'show', 'doroga0'], 10)
         throne = sh(['ip', '-br', 'addr', 'show', 'throne-tun'], 10)
         print("flag:", "on" if on else "off",
+              "| run_enabled:", "yes" if os.path.exists(os.path.join(APP, 'run_enabled')) else "no",
               "| caps:", "present" if has_caps else "MISSING (run: doroga tun on to fix)",
               "| doroga0:", (iface.stdout.strip().split()[1] if iface.stdout.strip() else 'absent'),
               "| throne-tun:", (throne.stdout.strip().split()[1] if throne.stdout.strip() else 'absent'))

@@ -1,5 +1,28 @@
 # doroga changelog
 
+## v1.12.1 — unorthodox-issue finds (2026-12-20)
+
+Four non-evident issues found by targeted hypothesis-probing:
+
+- B: the probe unit's `pkill -f 'nfqws --qnum=201'` MATCHED ITS OWN
+  wrapper cmdline (the pattern lives in the sh -c text) and SIGTERM'd
+  the unit at the first candidate's cleanup — subsequent candidates
+  ran with NO rule, silently voiding the sweep (a clean lane masked
+  it: all candidates "matched" for the wrong reason). Fixed: kill by
+  the captured PID ($WPID), never pkill-by-pattern.
+- B: the run_enabled gate blocked restarts for a RUNNING core without
+  the marker — a live core kept a STALE config after build. Fixed:
+  the marker gates START-when-inactive only; a running core restarts
+  regardless (stale config is the worse failure).
+- B: migration gap — hosts with tun_enabled from <= v1.11.1 have no
+  run_enabled; after the upgrade their core would stop auto-starting.
+  Fixed: the tun flag materializes the marker once at build.
+- Q: run_enabled/tun_enabled survived a plain uninstall — a reinstall
+  would auto-start on the first build. Uninstall now clears lifecycle
+  flags; `tun status` shows run_enabled.
+- tests 98 -> 99 (migration + uninstall-clear pins; gate test widened
+  for the stale-config rule).
+
 ## v1.12.0 — the two audit forks, developed + live-verified (2026-12-20)
 
 Fork A — installer tag-pinning (the frs discipline):
