@@ -1,5 +1,27 @@
 # doroga changelog
 
+## v1.10.0 — zapret strategy auto-detector & prober (both platforms) (2026-12-19)
+
+- zapret_probe.py: three-phase detector — (0) bare-lane e2e probe via
+  the REAL AWG engine on an isolated port (verdicts: clean / corrupt /
+  unreachable); (1) candidate sweep (plain/fake/disorder/default/
+  split/ttl), each scoped to udp/51820 ONLY — the REALITY ports are
+  never desynced (the poison lesson); (2) best = exit-IP match +
+  lowest latency, --apply persists via the zapret preset mechanism.
+- Linux driver: nfqws on temp queue 201 under a NAMED systemd-run
+  unit (one root prompt), trap + named-stop teardown (live-verified:
+  rules-201 0 after stop, no residue). Windows driver: winws2 with
+  --wf-udp=51820 --filter-udp=51820 (unit-pinned).
+- LIVE VERIFICATION on this host: probe_lane exit 203.0.113.10 in
+  1.2s (CLEAN verdict — correct: this lane is not DPI-blocked);
+  full six-candidate sweep through the real driver: all MATCH,
+  best=disorder 0.48s, clean teardown.
+- CLI: `doroga zapret probe [--apply]`; menu option 4 gains the
+  probe action. The probe engine uses a test port and the real
+  identity; the live zapret is stopped during the sweep and restarted.
+- tests 91 -> 94 (candidate scoping incl. the REALITY-poison pin,
+  engine rebinding, best-selection via outcome queue).
+
 ## v1.9.4 — uninstaller must be deployed + presence gate (VM battery)
 
 - VM battery: the final report referenced

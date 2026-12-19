@@ -24,6 +24,7 @@ Subcommands:
   sub add|diana|list|remove  import ANY subscription (link, file path,
                              protocol URI, awg profile) | diana = built-in feed
   zapret status|install|on|off   lifecycles the (manual-only) desync service
+                             (probe = auto-detect the strategy; --apply persists it)
   awg status|install|on|off      lifecycles the (on-demand) AWG engine
   reality-direct status|install|remove|refresh  REALITY direct unit (root-setup core)
   revert                  restore the last working config (build undo)
@@ -1534,6 +1535,27 @@ def cmd_strategy(args):
           'split':   '--dpi-desync=split2 --dpi-desync-autottl --dpi-desync-split-pos=1',
           'ttl':     '--dpi-desync=fake,disorder2 --dpi-desync-fooling=ttl --dpi-desync-ttl=3',
         }
+        if param == 'probe':
+            # auto-detect the zapret strategy for THIS network: run the
+            # real AWG engine on a test port, sweep candidates scoped to
+            # udp/51820 ONLY (the REALITY ports are never desynced), and
+            # apply the best when --apply is passed.
+            pfile = os.path.join(APP, 'zapret_probe.py')
+            if not os.path.exists(pfile):
+                print("prober module missing (old release?) — reinstall"); sys.exit(1)
+            import importlib.util as _iu
+            if os.path.exists('/etc/systemd/system/zapret.service'):
+                print("zapret probe: stopping the live zapret during the sweep...")
+                subprocess.run(['sudo', 'systemctl', 'stop', 'zapret.service'])
+            _spec = _iu.spec_from_file_location('zapret_probe', pfile)
+            _zp = _iu.module_from_spec(_spec); _spec.loader.exec_module(_zp)
+            _zp.APP = APP; _zp.BIN = BIN
+            _zp.ENG_CFG = os.path.join(APP, 'awg-engine.json')
+            r = _zp.main()
+            if os.path.exists('/etc/systemd/system/zapret.service'):
+                subprocess.run(['sudo', 'systemctl', 'start', 'zapret.service'])
+                print("live zapret restarted (previous rule)")
+            sys.exit(r)
         if param == 'list':
             cur = 'not installed'
             svc = '/etc/systemd/system/zapret.service'
@@ -1867,11 +1889,12 @@ def cmd_menu():
             elif c == '3': cmd_restart()
         elif ch == '4':
             print("\n 1) zapret (presets)   3) awg (junk/padding)")
-            print(" 2) reality (per-link) 4) zapret: install|on|off  6) awg on|off       q) back")
+            print(" 2) reality (per-link) 4) zapret: probe|install|on|off  6) awg on|off       q) back")
             c = _ask('Choice: ').strip()
             if c == '4':
-                act = _ask('zapret action (install/on/off): ').strip()
-                if act in ('install', 'on', 'off'): cmd_zapret([act])
+                act = _ask('zapret action (probe/install/on/off): ').strip()
+                if act == 'probe': cmd_strategy(['zapret', 'probe'])
+                elif act in ('install', 'on', 'off'): cmd_zapret([act])
             elif c == '6':
                 act = _ask('awg action (install/on/off): ').strip()
                 if act in ('install', 'on', 'off'): cmd_awg([act])

@@ -336,6 +336,22 @@ the only root matter in the default path is one sudo prompt for TUN caps.
 the core — the undo button for a build that passed `check` but broke
 routing at runtime (verified byte-identical round-trip).
 
+## zapret strategy auto-detector
+
+`doroga strategy zapret probe` (both platforms) answers "does this
+network's DPI break the AWG lane, and which desync strategy fixes it?":
+
+1. stops the live zapret, runs the REAL AWG engine on a test port
+2. probes the exit IP end-to-end — CLEAN (no zapret needed) /
+   CORRUPT (sweeping) / UNREACHABLE (connectivity fault)
+3. sweeps the candidate strategies, each scoped to udp/51820 ONLY —
+   the REALITY ports 8443/8444 are never desynced (the poison lesson)
+4. reports the best (exit-IP match + lowest latency); `--apply`
+   persists it via the normal zapret preset mechanism
+
+Linux driver: nfqws on a temp NFQUEUE (one root prompt). Windows
+driver: winws2 with --wf-udp/--filter-udp 51820.
+
 ## Uninstall
 
 ```console

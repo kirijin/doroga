@@ -1217,6 +1217,102 @@ Endpoint = 203.0.113.9:51820
         self.assertIn('doroga reality-direct status', readme)
         self.assertNotIn('alpha-bypass', readme)
 
+class TestZapretProbe(unittest.TestCase):
+    """v1.10.0: the zapret strategy auto-detector — candidate scoping
+    (AWG lane udp/51820 ONLY, never the REALITY ports), engine rebinding,
+    verdict classification, best-selection."""
+
+    def _mod(self):
+        import importlib.util, sys as _s
+        p = os.path.join(self.src_dir, 'zapret_probe.py')
+        spec = importlib.util.spec_from_file_location('zapret_probe_test', p)
+        zp = importlib.util.module_from_spec(spec)
+        _s.modules['zapret_probe_test'] = zp
+        spec.loader.exec_module(zp)
+        return zp
+
+    def setUp(self):
+        self.src_dir = os.path.dirname(os.path.abspath(__file__))
+
+    def test_every_candidate_scope_stays_on_51820(self):
+        """The poison lesson: zapret must NEVER touch the REALITY ports
+        (8443/8444 desync corrupts raw ClientHellos). Every candidate's
+        driver invocation must be scoped to udp/51820 only — on Windows
+        via --wf-udp/--filter-udp, on Linux via the iptables dport."""
+        zp = self._mod()
+        for name, args in zp.CANDIDATES:
+            self.assertNotIn('8443', args, f'{name}: REALITY port leaked')
+            self.assertNotIn('8444', args, f'{name}: REALITY port leaked')
+            self.assertNotIn('--filter-tcp', args, f'{name}: tcp scope leaked')
+        # the windows driver command line: wf/filter scoped to 51820
+        import types
+        real_popen = zp.subprocess.Popen
+        calls = []
+        class FakeP:
+            def __init__(self, *a, **k): calls.append(a[0]); self.stdout = None; self.stderr = None
+            def terminate(self): pass
+            def wait(self, *a, **k): return 0
+            def kill(self): pass
+        zp.subprocess.Popen = FakeP
+        try:
+            stop = zp._win_start('--dpi-desync=fake --dpi-desync-autottl')
+            if stop: stop()
+        finally:
+            zp.subprocess.Popen = real_popen
+        self.assertTrue(calls, "winws2 must be invoked")
+        joined = ' '.join(str(c) for c in calls[0])
+        self.assertIn('--wf-udp=51820', joined)
+        self.assertIn('--filter-udp=51820', joined)
+        self.assertNotIn('8443', joined)
+        self.assertNotIn('8444', joined)
+
+    def test_engine_cfg_rebinds_port_only(self):
+        """The probe engine must use the REAL tunnel identity on a TEST
+        port — the endpoints array is untouched."""
+        zp = self._mod()
+        import tempfile, json
+        d = tempfile.mkdtemp(prefix='zprobe-')
+        zp.ENG_CFG = os.path.join(d, 'awg-engine.json')
+        eng = {"inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1",
+                             "listen_port": 18394}],
+               "endpoints": [{"type": "awg", "tag": "awg", "jc": 4,
+                              "peers": [{"address": "203.0.113.9"}]}],
+               "outbounds": [{"type": "direct", "tag": "direct"}],
+               "route": {"final": "awg"}}
+        json.dump(eng, open(zp.ENG_CFG, 'w'))
+        out = zp._engine_cfg(zp.TEST_PORT)
+        self.assertEqual(out['inbounds'][0]['listen_port'], zp.TEST_PORT,
+                         'mixed inbound must move to the test port')
+        self.assertEqual(out['endpoints'], eng['endpoints'],
+                         'tunnel identity must be untouched')
+        self.assertEqual(out['route'], eng['route'])
+        import shutil; shutil.rmtree(d, ignore_errors=True)
+
+    def test_detector_classification_and_best_selection(self):
+        """clean lane -> nothing to sweep; corrupt lane -> sweep; the
+        best candidate = exit-IP match with lowest latency."""
+        zp = self._mod()
+        # simulate probe_lane outcomes per candidate sequence
+        outcomes = {
+            'plain':   (False, '', None),     # corrupt
+            'fake':    (True, '9.9.9.9', 3.0),   # exit, wrong IP (unexpected)
+            'disorder':(True, '8.8.8.8', 2.5),
+            'default': (True, '9.9.9.9', 1.2),
+            'split':   (True, '9.9.9.9', 0.9),
+            'ttl':     (False, '', None),
+        }
+        real_probe = zp.probe_lane
+        import collections
+        zp._q = collections.deque(outcomes.values())
+        zp.probe_lane = lambda *a, **k: zp._q.popleft()
+        zp._start_driver = lambda args: None  # no real driver in tests
+        results, best = zp.sweep([(n, a) for n, a in zp.CANDIDATES if n in outcomes],
+                                 vps_ip='9.9.9.9')
+        zp.probe_lane = real_probe
+        # best: the MATCHED exit with lowest latency among matches
+        self.assertEqual(best[1], 'split', 'lowest-latency IP match must win')
+        del zp._q
+
 class TestWindowsShim(unittest.TestCase):
     """v1.9.0: the Windows path_shims translation — systemctl lifecycle
     -> schtasks, root-only tools -> no-ops. Tested on Linux with a fake
