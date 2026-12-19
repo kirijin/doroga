@@ -212,6 +212,14 @@ def apply_pending():
             subprocess.run(['systemctl', '--user', 'restart', 'doroga.service'])
             notify(f"update failed - rolled back ({reason}); run: sudo setcap cap_net_admin,cap_net_raw+ep {BIN}")
             print("apply FAILED - rolled back to the previous core")
+        else:
+            # no rollback point (first update ever): the broken core
+            # stays staged but the message must say WHERE the manual
+            # restore point is — never fail silently (found in the
+            # repeat-discover round, 2026-12-20)
+            notify(f"update failed - NO rollback point ({reason}); reinstall: {CLI_LINK}")
+            print("apply FAILED - no rollback point; the staged core is broken. "
+                  "Fix: re-run the installer, or restore ~/.doroga/bin/sing-box from the backup")
     else:
         # the swap is confirmed good — THIS binary becomes the next
         # rollback point (never refresh .bak before the activation

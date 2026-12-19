@@ -1467,6 +1467,17 @@ class TestRunEnabledGate(unittest.TestCase):
         j = py.find('found = re.findall')
         self.assertIn("if u]", py[j:j+200])
 
+    def test_apply_pending_rollback_else_branch(self):
+        """Pin, 2026-12-20: apply_pending's rollback edge — when no
+        .bak exists (first update ever) it must say so, never fail
+        silently with the broken staged core in place."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('def apply_pending')
+        seg = py[i:py.find('\ndef ', i + 10)]
+        self.assertIn("NO rollback point", seg)
+        self.assertIn("re-run the installer", seg)
+        self.assertIn("if os.path.exists(BIN + '.bak'):", seg)
+
     def test_installer_pins_audited_tag(self):
         """Fork A: installers must default to a PINNED audited release,
         never `latest` (the re-pointable surface)."""

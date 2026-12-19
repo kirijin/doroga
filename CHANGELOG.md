@@ -1,5 +1,17 @@
 # doroga changelog
 
+## v1.12.6 — repeat-discover round C (2026-12-20)
+
+- C: apply_pending's rollback had no else — a missing `.bak` (first
+  update ever) left the broken staged core with no message. Now a
+  named notification + repair hint. Never fail silently.
+- Verifications (no change needed): reality-direct refresh is
+  idempotent (9 rules, no duplication), the timer calendars are
+  boot/interval-style (60s/1h/6h — correct for a home host), tier
+  names are auto- prefixed so customs cannot shadow built-ins,
+  status on a staged host degrades with the named error.
+- tests 103 -> 104 (rollback-else pin).
+
 ## v1.12.5 — repeat-discover round B (2026-12-20)
 
 - B: the subscriptions submenu printed options 1..5 with option 4
