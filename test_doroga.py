@@ -848,6 +848,67 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertIn('import 4Diana subscription', py_src)
         self.assertIn('paste your link', py_src)
 
+    def test_import_universal_formats(self):
+        """v1.8.35: manual import accepts a local FILE PATH, an inline
+        protocol link, an http(s) URL, and free text/markdown with
+        embedded links; `file://` schemes stay refused (injection gate)."""
+        import doroga, tempfile, os
+        # md/text with links mid-prose + code fence
+        md = ("# My servers\n\n```\nvless://uuid@server1:443?security=reality&encryption=none#node1\n```\n"
+              "plus trojan://pw@server2:443#node2 and plain ss://YWVzLTEyOC1nY206cHc=@server3:8388#node3\n")
+        outbs, fmt = doroga.detect_and_convert(md.encode(), 'mdtest')
+        self.assertGreaterEqual(len(outbs), 2, "md text must yield embedded nodes")
+        self.assertIn('uri', fmt)
+        # local file path resolves (fetch reads real paths)
+        d = tempfile.mkdtemp(prefix='subimport-')
+        p = os.path.join(d, 'subs.txt')
+        open(p, 'w').write("vless://uuid@f1:443#a\nvless://uuid2@f2:443#b\n")
+        data = doroga.fetch(p, None)
+        self.assertEqual(len(data.splitlines()), 2, "local path fetch")
+        # file:// scheme refuses
+        self.assertEqual(doroga.fetch('file:///etc/passwd', None), b'')
+        # awg profile -> engine config
+        awg = ("""[Interface]
+Address = 10.9.9.2/32
+PrivateKey = CLLIENTPRIVATEKEY
+Jc = 4
+Jmin = 50
+Jmax = 150
+S1 = 0
+S2 = 0
+S3 = 0
+S4 = 0
+H1 = 0
+H2 = 0
+H3 = 0
+H4 = 0
+HeaderProtectionKey = AAAABBBB
+
+[Peer]
+PublicKey = SERVERPUBLICKEY
+AllowedIPs = 0.0.0.0/0
+Endpoint = 203.0.113.9:51820
+""")
+        eng = doroga.awg_conf_to_engine(awg.encode())
+        self.assertIsNotNone(eng)
+        self.assertEqual(eng['endpoints'][0]['type'], 'awg')
+        self.assertEqual(eng['endpoints'][0]['jc'], 4)
+        self.assertEqual(eng['endpoints'][0]['peers'][0]['address'], '203.0.113.9')
+        self.assertEqual(eng['endpoints'][0]['peers'][0]['port'], 51820)
+
+    def test_brackets_but_not_json_falls_through(self):
+        """v1.8.35: an amneziawg conf starts with '[' — the JSON
+        branch must try/except and fall through, not die (live-test
+        catch: awg profile import crashed on json.loads)."""
+        import doroga
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertIn('j = json.loads(s)', py)
+        i = py.find("if s[0] in '{['")
+        blk = py[i:py.find("if s.startswith('proxies:')", i)]
+        self.assertIn('except Exception:', blk)
+        self.assertIn('j = None', blk)
+        self.assertIn('j is not None', blk)
+
     def test_menu_choices_all_wired(self):
         """Every printed menu choice must have a handler branch (dead
         options are undDiscoverable). Scan option 11's block."""
@@ -904,13 +965,20 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertIn('% VPS_IP)', py)
 
     def test_sub_add_scheme_gate(self):
-        """v1.8.24 (H2): subscription URLs are restricted to http/https
-        (file:// and friends would read local files into the pipeline).
+        """v1.8.24 (H2): remote subscription URLs are restricted to
+        http/https (file:// and friends would read arbitrary local files).
         v1.8.29: inline single links (vless:// etc) are NOT URLs — they
-        are valid subscription bodies and must pass through."""
+        are valid subscription bodies and pass through.
+        v1.8.35 (universal import): a real LOCAL PATH the user types is
+        trusted input (read directly); `file://` SCHEMES stay refused."""
         py = open(os.path.join(self.src_dir, 'doroga.py')).read()
-        self.assertIn("parsed.scheme not in ('http', 'https')", py)
         self.assertIn("_u.scheme in ('vless', 'trojan', 'vmess', 'ss')", py)
+        self.assertIn("os.path.isfile(expanded)", py)
+        self.assertIn("unsupported input", py)
+        self.assertIn("file://", py)
+        # the fetch gate: local path read, file:// refused
+        import doroga
+        self.assertEqual(doroga.fetch('file:///etc/passwd', None), b'')
 
     def test_sub_backup_archive_private(self):
         """v1.8.24 (C2): the uninstall --purge backup archive holds

@@ -21,7 +21,8 @@ Subcommands:
   uninstall [--purge]     stop, disable, remove units; --purge removes
                           the app dir (backed up first)
   strategy <proto> <param>  per-protocol tuning (zapret/reality/awg/port/mux)
-  sub add|diana|list|remove  custom subscription registry (diana = built-in feed)
+  sub add|diana|list|remove  import ANY subscription (link, file path,
+                             protocol URI, awg profile) | diana = built-in feed
   zapret status|install|on|off   lifecycles the (manual-only) desync service
   awg status|install|on|off      lifecycles the (on-demand) AWG engine
   reality-direct status|install|remove|refresh  REALITY direct unit (root-setup core)
@@ -398,6 +399,20 @@ def cmd_log(n=30):
 # ---------------- build ----------------
 
 def fetch(url, cache, timeout=60):
+    # a real local PATH (user-typed at import) is read directly — the
+    # universal manual import accepts files; `file://` SCHEMES stay
+    # refused (remote-injection surface)
+    _p = os.path.expanduser(url)
+    if os.path.isfile(_p):
+        data = open(_p, 'rb').read(10 * 1024 * 1024)
+        if cache:
+            os.makedirs(os.path.dirname(cache), exist_ok=True)
+            _tmp = f"{cache}.{os.getpid()}.tmp"
+            with open(_tmp, 'wb') as f:
+                f.write(data)
+            os.chmod(_tmp, 0o600)
+            os.replace(_tmp, cache)
+        return data
     # refuse non-http(s) unless the value IS an inline sub body (single
     # vless:// etc links — legit subscriptions, nothing to fetch).
     _u = urlparse(url)
@@ -520,18 +535,87 @@ def uri_to_singbox(uri, prefix):
         return None
     return None
 
+def awg_conf_to_engine(conf_text):
+    """Convert an amneziawg client profile ([Interface]/[Peer]) into the
+    fork engine schema. Returns (engine_cfg_dict, tag) or None if the
+    text isn't an awg profile. Universal import: any provider's awg
+    profile file becomes the AWG engine config."""
+    try:
+        txt = conf_text.decode('utf-8', 'ignore')
+    except Exception:
+        return None
+    if '[Interface]' not in txt or '[Peer]' not in txt or 'PrivateKey' not in txt:
+        return None
+    sect, cur = {}, None
+    for raw in txt.splitlines():
+        line = raw.split('#', 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith('[') and line.endswith(']'):
+            cur = line[1:-1].lower()
+            sect.setdefault(cur, {})
+            continue
+        if cur and '=' in line:
+            k, v = (x.strip() for x in line.split('=', 1))
+            sect[cur][k.lower()] = v
+    iface = sect.get('interface', {})
+    peer = sect.get('peer', {})
+    if not (iface.get('privatekey') and peer.get('publickey')):
+        return None
+    # endpoint may be host:port or [v6]:port
+    ep = peer.get('endpoint', '')
+    if ep.startswith('['):
+        host, _, port = ep[1:].partition(']')
+        port = port.lstrip(':')
+    elif ':' in ep:
+        host, port = ep.rsplit(':', 1)
+    else:
+        host, port = ep, '51820'
+    j = {'jc': int(iface['jc']), 'jmin': int(iface['jmin']), 'jmax': int(iface['jmax'])} if 'jc' in iface and 'jmin' in iface and 'jmax' in iface else {}
+    for k in ('s1', 's2', 's3', 's4'):
+        if k in iface and iface[k].lstrip('-').isdigit():
+            j[k] = int(iface[k])
+    for k in ('h1', 'h2', 'h3', 'h4', 'headerprotectionkey'):
+        if k in iface:
+            j[k if k != 'headerprotectionkey' else 'header_protection_key'] = iface[k]
+    if 'contentpaddingaddition' in iface:
+        j['content_padding_addition'] = iface['contentpaddingaddition']
+    endpoints = [dict(
+        {"type": "awg", "tag": "awg", "private_key": iface['privatekey'],
+         "address": [a.strip() for a in iface.get('address', '').split(',') if a.strip()]
+                   or ['10.' + str(9 + (os.getuid() % 200)) + '.0.2/32'],
+         "mtu": int(iface['mtu']) if 'mtu' in iface and iface['mtu'].isdigit() else 1420,
+         "peers": [{"address": host, "port": int(port) if port.isdigit() else 51820,
+                     "public_key": peer['publickey'],
+                     "allowed_ips": [a.strip() for a in peer.get('allowedips', '0.0.0.0/0').split(',') if a.strip()]}]},
+        **j)]
+    engine = {"log": {"level": "warn"},
+              "inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": 18394}],
+              "endpoints": endpoints,
+              "outbounds": [{"type": "direct", "tag": "direct"}],
+              "route": {"final": "awg"}}
+    return engine
+
+
 def detect_and_convert(body, prefix):
-    """Sniff subscription format -> list of sing-box outbounds + format name."""
+    """Sniff subscription format -> list of sing-box outbounds + format name.
+    Accepts any provider input: sing-box JSON, clash YAML, base64,
+    one-per-line links, and free text/markdown containing embedded links."""
     s = body.decode('utf-8', 'ignore').strip()
     if not s:
         return [], 'empty'
     if s[0] in '{[':
-        j = json.loads(s)
-        outbs = j.get('outbounds') if isinstance(j, dict) else j
-        keep = {'vless', 'vmess', 'trojan', 'shadowsocks'}
-        res = [dict(o, tag=prefix + '-' + o.get('tag', 'x')[:22])
-                for o in (outbs or []) if isinstance(o, dict) and o.get('type') in keep and o.get('server')]
-        return res, 'singbox'
+        try:
+            j = json.loads(s)
+        except Exception:
+            j = None
+        if j is not None:
+            outbs = j.get('outbounds') if isinstance(j, dict) else j
+            keep = {'vless', 'vmess', 'trojan', 'shadowsocks'}
+            res = [dict(o, tag=prefix + '-' + o.get('tag', 'x')[:22])
+                    for o in (outbs or []) if isinstance(o, dict) and o.get('type') in keep and o.get('server')]
+            return res, 'singbox'
+        # bracket but not JSON — fall through (e.g. an awg [Interface] conf)
     if s.startswith('proxies:') or '\nproxies:' in s:
         try:
             import yaml
@@ -542,9 +626,11 @@ def detect_and_convert(body, prefix):
         res = [c for c in (clash_to_singbox(p, prefix) for p in y.get('proxies', [])) if c]
         return res, 'clash'
     schemes = ('vmess://', 'vless://', 'trojan://', 'ss://')
-    if s.startswith(schemes) or any(('\n' + sc) in s for sc in schemes):
-        res = [u for u in (uri_to_singbox(l.strip(), prefix)
-                            for l in s.splitlines() if l.strip().startswith(schemes)) if u]
+    # ONE universal scan: links anywhere in the body — line-start lists,
+    # markdown fences, prose, csv, whatever (txt/md/generic)
+    found = re.findall(r'(?:vmess|vless|trojan|ss)://[^\s"\'<>\)\]\}]+', s)
+    if found:
+        res = [u for u in (uri_to_singbox(l.rstrip('.,;'), prefix) for l in found) if u]
         return res, 'uri'
     try:
         dec = base64.b64decode(s + '===').decode('utf-8', 'ignore')
@@ -553,6 +639,9 @@ def detect_and_convert(body, prefix):
             return res, fmt + '+b64'
     except Exception:
         pass
+    awg = awg_conf_to_engine(body)
+    if awg is not None:
+        return [{'__awg_engine__': awg}], 'awg'
     return [], 'unknown'
 
 def cmd_sub(args):
@@ -601,27 +690,52 @@ def cmd_sub(args):
         except EOFError:
             print("no input available (headless) — pass the value as an argument"); sys.exit(1)
     if args[0] == 'add':
-        url = args[1] if len(args) > 1 else _read('subscription URL: ')
+        url = args[1] if len(args) > 1 else _read('paste input (link / file path / protocol URI): ')
         name = (args[2] if len(args) > 2 else _read('tier name [auto-used as auto-<name>]: ')) or ''
         name = re.sub(r'[^\w-]', '', name.lower()) or 'sub' + str(len(reg) + 1)
-        # only http/https — file:// and other schemes would let a sub URL
-        # read local files into the pipeline
-        parsed = urlparse(url)
-        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
-            print("FAIL: subscription URL must be http(s) — refusing scheme", repr(parsed.scheme)); sys.exit(1)
-        # probe + detect before saving
-        import urllib.request as _ur
-        try:
-            req = _ur.Request(url, headers={'User-Agent': 'doroga/1.0'})
-            body = _ur.urlopen(req, timeout=30).read(10 * 1024 * 1024)  # 10MB cap
-        except Exception as e:
-            print("FAIL: cannot fetch subscription:", str(e)[:100]); sys.exit(1)
+        # UNIVERSAL INPUT: accept a local file path, an inline protocol
+        # link (vless/trojan/ss/vmess), or an http(s) subscription URL.
+        # `file://` schemes stay refused (remote-injection surface), but
+        # a real path the user typed is trusted input.
+        expanded = os.path.expanduser(url)
+        if os.path.isfile(expanded):
+            print("reading local file:", expanded)
+            body = open(expanded, 'rb').read(10 * 1024 * 1024)
+        else:
+            parsed = urlparse(url)
+            if parsed.scheme in ('vless', 'trojan', 'vmess', 'ss'):
+                body = url.encode()  # inline protocol link = the body
+            elif parsed.scheme in ('http', 'https') and parsed.hostname:
+                import urllib.request as _ur
+                try:
+                    req = _ur.Request(url, headers={'User-Agent': 'doroga/1.0'})
+                    body = _ur.urlopen(req, timeout=30).read(10 * 1024 * 1024)
+                except Exception as e:
+                    print("FAIL: cannot fetch subscription:", str(e)[:100]); sys.exit(1)
+            else:
+                print("FAIL: unsupported input — use an http(s) subscription URL,")
+                print("      a local file path, or a vless/trojan/ss/vmess link.")
+                print("      refused scheme:", repr(parsed.scheme)); sys.exit(1)
         outbs, fmt = detect_and_convert(body, name)
+        # an amneziawg client profile provisions the ENGINE, not a tier
+        if fmt == 'awg' and outbs and isinstance(outbs[0], dict) and '__awg_engine__' in outbs[0]:
+            eng = outbs[0]['__awg_engine__']
+            eng_path = os.path.join(APP, 'awg-engine.json')
+            if os.path.exists(eng_path) and not os.path.exists(eng_path + '.bak'):
+                shutil.copy2(eng_path, eng_path + '.bak')  # rollback safety
+                os.chmod(eng_path + '.bak', 0o600)
+            _atomic_write(eng_path, json.dumps(eng, indent=1))
+            os.chmod(eng_path, 0o600)
+            print("AWG client profile imported -> awg-engine.json (engine provisioned)")
+            print("  enable: doroga awg on   |   previous config kept at awg-engine.json.bak")
+            return
         if not outbs:
             print(f"FAIL: format '{fmt}' not recognized or zero usable outbounds"); sys.exit(1)
         print(f"detected: {fmt} | {len(outbs)} outbounds -> tier auto-{name}")
+        # local files rebuild from the path (fetch() reads local paths)
+        reg_url = expanded if os.path.isfile(expanded) else url
         reg = [s for s in reg if s['name'] != name]
-        reg.append({"name": name, "url": url, "format": fmt, "count": len(outbs)})
+        reg.append({"name": name, "url": reg_url, "format": fmt, "count": len(outbs)})
         _atomic_write(reg_path, json.dumps(reg, indent=1))
         os.chmod(reg_path, 0o600)
         print("saved. rebuilding (never-interrupt guard applies)...")
@@ -1732,7 +1846,7 @@ def cmd_menu():
             if c == '1':
                 cmd_sub(['diana'])
             elif c == '2':
-                url = _ask('paste subscription link: ').strip()
+                url = _ask('paste subscription link / file path / vless link: ').strip()
                 name = _ask('tier name (auto-<name>, empty = auto): ').strip()
                 if url: cmd_sub(['add', url, name])
             elif c == '3': cmd_sub(['list'])

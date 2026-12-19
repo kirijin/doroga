@@ -1,5 +1,25 @@
 # doroga changelog
 
+## v1.8.35 — universal manual import (two import options only) (2026-12-19)
+
+- `doroga sub add` now accepts ANY of: http(s) subscription URL, local
+  file path (txt/md/json/yaml/clash/singbox/generic), or an inline
+  vless/trojan/ss/vmess protocol link; free text and markdown with
+  embedded links are scanned for links anywhere in the body (one
+  universal regex pass replaces the line-start-only check).
+- an amneziawg client profile file ([Interface]/[Peer]) is detected and
+  converts into the AWG engine config (endpoints/awg schema, junk
+  params, header protection key), provisioning the engine itself; the
+  previous engine config is kept at awg-engine.json.bak (rollback).
+- JSON branch falls through gracefully when a bracket-leading body
+  isn't valid JSON (real bug caught by live test: awg confs started
+  with '[' and crashed json.loads).
+- fetch() reads real local paths (user-typed, trusted); `file://`
+  SCHEMES remain refused (injection surface intact). Local-file subs
+  rebuild from the path on refresh.
+- tests 73 -> 75 (universal formats, bracket-not-json fall-through,
+  scheme gate updated to the new semantics).
+
 ## v1.8.34 — provider traces removed; built-in 4Diana import (2026-12-19)
 
 - Zero provider traces in the product: README, CHANGELOG, comments and

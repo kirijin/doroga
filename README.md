@@ -172,21 +172,32 @@ doroga strategy port mixed 8080        # main socks, AWG engine, XHTTP engine
 Dependent references (tier members pointing at engine socks) re-wire
 automatically; port collisions are rejected.
 
-## Custom subscriptions
+## Import (only two options)
+
+**1. Manual — universal.** `doroga sub add` accepts, auto-detects, and
+converts ANY of these into a tier (plus `doroga sub list` / `remove`):
 
 ```console
-doroga sub diana               # import the BUILT-IN 4Diana public feed
-doroga sub add <url> [name]    # paste any provider link: auto-detects
-doroga sub list                # sing-box JSON, Clash YAML, share-link
-doroga sub remove <name>       # lists, or base64; converts and builds
+doroga sub add <http(s) subscription URL> [name]
+doroga sub add <local file path> [name]     # txt, md, json, yaml, clash, ...,
+doroga sub add <vless:// or trojan/ss/vmess link> [name]
+doroga sub add                              # prompts: paste link/file path
 ```
 
-The 4Diana public feed ships as the bundled default (the `auto-diana`
-tier is always built from it). `sub diana` additionally registers it in
-the custom registry as an explicit `auto-diana`-named tier. Everything
-else is importable by pasting a link (`sub add` with no URL prompts for
-one) — the product ships zero provider-specific data; any provider your
-link describes becomes a tier.
+Free text and markdown with embedded links work too — unless the text is
+a JSON array/object or `proxies:` YAML, every `vless:// / trojan:// /
+ss:// / vmess://` link anywhere in the body is picked up.
+An **amneziawg profile file** ([Interface]/[Peer] conf) is detected and
+provisions the AWG ENGINE itself, not a tier — previously kept at
+`awg-engine.json.bak`. `file://` URLs stay refused (remote-injection
+surface); a real path you type is trusted.
+
+**2. 4Diana — built-in.** The 4Diana public feed ships as the bundled
+default (the `auto-diana` tier is always built);
+`doroga sub diana` registers it explicitly in the custom registry.
+
+Both options are menu-fronted: menu 11 = 1) import 4Diana subscription,
+2) manual import.
 
 ## zapret integration (strictly manual)
 
