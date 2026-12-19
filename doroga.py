@@ -1536,25 +1536,22 @@ def cmd_strategy(args):
           'ttl':     '--dpi-desync=fake,disorder2 --dpi-desync-fooling=ttl --dpi-desync-ttl=3',
         }
         if param == 'probe':
-            # auto-detect the zapret strategy for THIS network: run the
-            # real AWG engine on a test port, sweep candidates scoped to
-            # udp/51820 ONLY (the REALITY ports are never desynced), and
-            # apply the best when --apply is passed.
+            # auto-detect the zapret strategy for THIS network: the
+            # prober runs the real AWG engine on a test port, sweeps
+            # candidates scoped to udp/51820 ONLY (the REALITY ports
+            # are never desynced), and applies the best with --apply.
+            # ONE root prompt covers the whole sweep (the prober
+            # drives a single systemd-run unit that stops the live
+            # zapret and restarts it when done).
             pfile = os.path.join(APP, 'zapret_probe.py')
             if not os.path.exists(pfile):
                 print("prober module missing (old release?) — reinstall"); sys.exit(1)
             import importlib.util as _iu
-            if os.path.exists('/etc/systemd/system/zapret.service'):
-                print("zapret probe: stopping the live zapret during the sweep...")
-                subprocess.run(['sudo', 'systemctl', 'stop', 'zapret.service'])
             _spec = _iu.spec_from_file_location('zapret_probe', pfile)
             _zp = _iu.module_from_spec(_spec); _spec.loader.exec_module(_zp)
             _zp.APP = APP; _zp.BIN = BIN
             _zp.ENG_CFG = os.path.join(APP, 'awg-engine.json')
             r = _zp.main()
-            if os.path.exists('/etc/systemd/system/zapret.service'):
-                subprocess.run(['sudo', 'systemctl', 'start', 'zapret.service'])
-                print("live zapret restarted (previous rule)")
             sys.exit(r)
         if param == 'list':
             cur = 'not installed'
@@ -1582,10 +1579,11 @@ def cmd_strategy(args):
                 txt2 = _re.sub(r'^ExecStart=.*$', base + newargs, txt2, count=1, flags=_re.M)
             staged = os.path.join(APP, 'zapret.service.new')
             open(staged, 'w').write(txt2)
-            # rollback safety: preserve the live unit before overwriting it
-            sh(['sudo', 'cp', '-p', svc, svc + '.bak'], 30)
+            # rollback safety + swap in ONE sudo (single prompt):
+            # back up the live unit, then install the staged one
             print(f"staged new unit at {staged}; previous unit kept at {svc}.bak")
-            r = sh(['sudo', 'install', '-m', '644', staged, svc], 30)
+            r = sh(['sudo', 'bash', '-c',
+                    f'cp -p "{svc}" "{svc}.bak" && install -m 644 "{staged}" "{svc}"'], 30)
             if r.returncode != 0:
                 print("FAIL: sudo install could not update", svc); sys.exit(1)
             print(f"preset '{preset}' written to {svc}")

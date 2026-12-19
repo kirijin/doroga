@@ -129,16 +129,11 @@ def probe_lane(port=TEST_PORT, handshake_s=12, exit_s=8):
 # ----------------------------------------------------------- drivers
 
 def _linux_start(args):
-    """nfqws on queue 201 + a temp iptables rule scoped to udp 51820.
-    Returns a stop callable. Root via the established one-sudo pattern:
-    a single `systemd-run -p User=root` wraps the rule + nfqws so the
-    whole probe costs ONE password prompt."""
+    """DEPRECATED per-candidate driver. Kept for the Windows-neutral
+    sweep() contract (single probe under one strategy); the real sweep
+    uses _linux_sweep_unit() so ONE root prompt covers the whole run."""
     if not args:
         return lambda: None
-    # one systemd-run: add rule, start nfqws on 201, then block on a
-    # fifo so the unit stays alive while we probe; stop() writes the
-    # fifo (graceful, trap fires) else kills the unit and removes the
-    # rule with a separate root call.
     script = ("iptables -t mangle -D OUTPUT -p udp --dport 51820 "
               "-j NFQUEUE --queue-num 201 2>/dev/null; "
               "iptables -t mangle -I OUTPUT -p udp --dport 51820 "
@@ -156,7 +151,6 @@ def _linux_start(args):
     time.sleep(2)
 
     def stop():
-        # terminate the SYSTEMD UNIT (cgroup kill), not the pipe reader
         subprocess.run(['systemctl', 'stop', 'doroga-zpret-probe'],
                        capture_output=True, text=True, timeout=60)
         proc.terminate()
@@ -171,6 +165,70 @@ def _linux_start(args):
              "-j NFQUEUE --queue-num 201 2>/dev/null"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
     return stop
+
+
+def linux_sweep_unit(candidates, marker_dir):
+    """ONE root unit drives the ENTIRE sweep: stop zapret, then for
+    each candidate add the 51820-only rule, start nfqws, wait for the
+    user-side probe (ready-i / go-i marker files), tear down, and
+    finally restart zapret. The unit exits when the last go-i lands or
+    a watchdog expires — all in a single `systemd-run`, so the whole
+    probe costs ONE password prompt.
+
+    candidates: list of (name, args). marker_dir: user-created temp dir
+    (root can read it). The unit writes ready-N, python writes go-N.
+    """
+    if WINDOWS:
+        raise RuntimeError('linux_sweep_unit is Linux-only')
+    if not candidates:
+        raise ValueError('no candidates')
+    md = marker_dir
+    # candidate args file: one per line (root reads it)
+    with open(os.path.join(md, 'candidates'), 'w') as f:
+        for _name, args in candidates:
+            # 'plain' carries no desync args: bare nfqws on the queue is
+            # a pass-through (measured: exit IP intact through it) — the
+            # sweep's baseline must not desync anything
+            f.write((args or '') + '\n')
+    # the unit script as a PLAIN string (braces are literal shell);
+    # {MD} and {NFQ} placeholders substituted after
+    script = """#!/bin/sh
+set -e
+stop_zapret() { systemctl stop zapret.service 2>/dev/null || true; }
+start_zapret() { systemctl start zapret.service 2>/dev/null || true; }
+cleanup() {
+  pkill -f 'nfqws --qnum=201' 2>/dev/null || true
+  iptables -t mangle -D OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 201 2>/dev/null || true
+}
+trap cleanup EXIT TERM INT
+systemctl stop doroga-zprobe 2>/dev/null || true   # stale unit from a crashed run
+stop_zapret
+touch {MD}/ready-0
+# WAIT for the user's phase-0 (bare-lane) verdict: go-0 = sweep,
+# go-abort = clean/unreachable -> skip the sweep entirely
+n=0; while [ ! -f {MD}/go-0 ] && [ ! -f {MD}/go-abort ] && [ $n -lt 300 ]; do sleep 0.2; n=$((n+1)); done
+[ -f {MD}/go-abort ] && { start_zapret; touch {MD}/done; exit 0; }
+i=0
+while IFS= read -r args; do
+  i=$((i+1))
+  iptables -t mangle -I OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 201
+  {NFQ} --qnum=201 $args &
+  touch {MD}/ready-$i
+  n=0; while [ ! -f {MD}/go-$i ] && [ ! -f {MD}/go-abort ] && [ $n -lt 300 ]; do sleep 0.2; n=$((n+1)); done
+  [ -f {MD}/go-abort ] && break
+  pkill -f 'nfqws --qnum=201' 2>/dev/null || true
+  iptables -t mangle -D OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 201 2>/dev/null || true
+done < {MD}/candidates
+start_zapret
+touch {MD}/done
+exit 0
+"""
+    script = script.replace('{MD}', md).replace('{NFQ}', NFQWS)
+    proc = subprocess.Popen(
+        ['systemd-run', '--unit', 'doroga-zprobe', '--pipe', '--wait',
+         '-p', 'User=root', 'sh', '-c', script],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return proc
 
 
 def _win_start(args):
@@ -199,29 +257,82 @@ def _start_driver(args):
 
 def sweep(candidates=None, vps_ip=None):
     """Phase 1: probe each candidate, score by exit-IP match then
-    latency. Returns (results, best) where results are
-    (name, ok, exit_ip, latency)."""
+    latency. Returns (results, best).
+
+    LINUX: ONE root unit (linux_sweep_unit) drives rule+desync for the
+    whole sweep; the user side only starts/stops the probe engine and
+    flips marker files — ONE password prompt for the entire run.
+    WINDOWS: per-candidate winws2 (no root prompts on Windows)."""
     cands = candidates or CANDIDATES
     if vps_ip:
         global VPS_IP
         VPS_IP = vps_ip
     results = []
     best = None
-    for name, args in cands:
-        _log(f"  probe [{name}] ...")
-        stop = _start_driver(args)
-        try:
+    if WINDOWS:
+        for name, args in cands:
+            _log(f"  probe [{name}] ...")
+            stop = _win_start(args)
+            try:
+                ok, ip, lat = probe_lane()
+            finally:
+                if stop:
+                    stop()
+            results.append((name, ok, ip, lat))
+            _report(results, best, lat, ip, ok)
+            if results[-1][1] and VPS_IP and results[-1][2] == VPS_IP and \
+               (best is None or (results[best[0]][3] or 99) > (lat or 99)):
+                best = (len(results) - 1, name, lat)
+        return results, best
+    # ---- linux: single root unit, marker protocol ----
+    import tempfile as _tf
+    md = _tf.mkdtemp(prefix='doroga-probe-', dir='/tmp')
+    proc = linux_sweep_unit(cands, md)
+    try:
+        # wait for the unit: zapret stopped (the engine is user-side;
+        # phase 0 ran in main() BEFORE the sweep, under the stopped rule)
+        for _ in range(150):
+            if os.path.exists(os.path.join(md, 'ready-0')):
+                break
+            if proc.poll() is not None:
+                raise RuntimeError('probe unit exited prematurely')
+            time.sleep(0.1)
+        i = 1
+        for name, args in cands:
+            # the unit starts candidate i's nfqws + rule; probe under it
+            rdy = os.path.join(md, f'ready-{i}')
+            for _ in range(100):
+                if os.path.exists(rdy) or proc.poll() is not None:
+                    break
+                time.sleep(0.1)
             ok, ip, lat = probe_lane()
-        finally:
-            if stop:
-                stop()
-        match = bool(ok and VPS_IP and ip == VPS_IP)
-        verdict = 'MATCH' if match else ('exit ' + ip if ok else 'fail')
-        _log(f"    -> {verdict}" + (f" ({lat}s)" if lat else ""))
-        results.append((name, ok, ip, lat))
-        if match and (best is None or (results[best[0]][3] or 99) > (lat or 99)):
-            best = (len(results) - 1, name, lat)
+            results.append((name, ok, ip, lat))
+            _report(results, best, lat, ip, ok)
+            if ok and VPS_IP and ip == VPS_IP and \
+               (best is None or (results[best[0]][3] or 99) > (lat or 99)):
+                best = (len(results) - 1, name, lat)
+            open(os.path.join(md, f'go-{i}'), 'w').close()
+            i += 1
+        # wait for the unit to finish (restart zapret + done marker)
+        for _ in range(150):
+            if os.path.exists(os.path.join(md, 'done')) or proc.poll() is not None:
+                break
+            time.sleep(0.1)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        import shutil as _sh
+        _sh.rmtree(md, ignore_errors=True)
     return results, best
+
+
+def _report(results, best, lat, ip, ok):
+    match = bool(ok and VPS_IP and ip == VPS_IP)
+    verdict = 'MATCH' if match else ('exit ' + ip if ok else 'fail')
+    _log(f"    -> {verdict}" + (f" ({lat}s)" if lat else ""))
 
 
 # ---------------------------------------------------------------- main
@@ -252,38 +363,112 @@ def main():
     _log("  scope: AWG lane udp/51820 only (REALITY ports 8443/8444 are NEVER desynced)")
     _log(f"  expected exit: {vps}")
 
-    # phase 0: bare-lane detector (no desync)
+    # one root unit for the WHOLE run (Linux): stops live zapret, sweeps,
+    # restarts zapret — ONE password prompt, not one per candidate
+    cands = [c for c in CANDIDATES if cand_arg is None or c[0] in cand_arg]
+    unit_proc = None
+    md = None
+    if not WINDOWS:
+        import tempfile as _tf
+        md = _tf.mkdtemp(prefix='doroga-probe-', dir='/tmp')
+        unit_proc = linux_sweep_unit(cands, md)
+        for _ in range(150):
+            if os.path.exists(os.path.join(md, 'ready-0')) or \
+               unit_proc.poll() is not None:
+                break
+            time.sleep(0.1)
+
+    # phase 0: bare-lane detector (no desync) — the unit has stopped zapret
     _log("  phase 0: bare-lane probe (no desync) ...")
     ok, ip, lat = probe_lane()
     if ok and ip == vps:
         _log(f"    -> CLEAN lane (exit {ip}, {lat}s) — zapret not needed; nothing to sweep")
         print("DETECTOR: clean (keep zapret off; the AWG lane already works)")
-        return 0
-    if not ok and not ip:
+        rc = 0
+        if md is not None:
+            open(os.path.join(md, 'go-abort'), 'w').close()
+    elif not ok and not ip:
         _log("    -> lane UNREACHABLE (no exit response) — egress or VPS-side fault;")
         _log("       a desync strategy cannot fix an unreachable lane")
         print("DETECTOR: unreachable — sweep meaningless; fix connectivity first")
-        return 2
-    _log(f"    -> lane CORRUPT (exit {ip or 'none'}) — DPI interfering; sweeping strategies")
+        rc = 2
+        if md is not None:
+            open(os.path.join(md, 'go-abort'), 'w').close()
+    else:
+        _log(f"    -> lane CORRUPT (exit {ip or 'none'}) — DPI interfering; sweeping strategies")
+        _log(f"  phase 1: {len(cands)} candidates")
+        if md is not None:
+            open(os.path.join(md, 'go-0'), 'w').close()  # tell the unit: sweep
+        if WINDOWS:
+            results, best = sweep(cands, vps_ip=vps)
+        else:
+            results, best = _sweep_under_unit(cands, vps, unit_proc, md)
+        if best is None:
+            print("SWEEP: no strategy beat the DPI (all fail) — the lane is blocked at a"
+                  " level desync cannot reach (ISP-level UDP drop). Manual check advised.")
+            rc = 3
+        else:
+            name, lat = best[1], best[2]
+            print(f"SWEEP: best = [{name}] (exit matched, {lat}s)")
+            if apply_best:
+                print(f"APPLY: doroga strategy zapret set {name}")
+                r = subprocess.run([sys.executable, os.path.join(APP, 'doroga.py'),
+                                    'strategy', 'zapret', 'set', name],
+                                   capture_output=True, text=True, timeout=120)
+                print((r.stdout or r.stderr).strip()[:400])
+            rc = 0
 
-    # phase 1: candidate sweep
-    candidates = [c for c in CANDIDATES if cand_arg is None or c[0] in cand_arg]
-    _log(f"  phase 1: {len(candidates)} candidates")
-    results, best = sweep(candidates, vps_ip=vps)
-    if best is None:
-        print("SWEEP: no strategy beat the DPI (all fail) — the lane is blocked at a"
-              " level desync cannot reach (ISP-level UDP drop). Manual check advised.")
-        return 3
-    name, lat = best[1], best[2]
-    print(f"SWEEP: best = [{name}] (exit matched, {lat}s)")
-    if apply_best:
-        # persist through the CLI's own zapret preset mechanism
-        print(f"APPLY: doroga strategy zapret set {name}")
-        r = subprocess.run([sys.executable, os.path.join(APP, 'doroga.py'),
-                            'strategy', 'zapret', 'set', name],
-                           capture_output=True, text=True, timeout=120)
-        print((r.stdout or r.stderr).strip()[:400])
-    return 0
+    # finalize: if the sweep was skipped (clean/unreachable), signal the
+    # unit to abort now; then wait for it to restart zapret and exit
+    if unit_proc is not None and md is not None:
+        try:
+            if md and os.path.exists(os.path.join(md, 'done')):
+                pass  # unit already finished its loop
+            else:
+                open(os.path.join(md, 'go-abort'), 'w').close()
+        except OSError:
+            pass
+        try:
+            unit_proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            unit_proc.terminate()
+            try:
+                unit_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                unit_proc.kill()
+        import shutil as _sh
+        _sh.rmtree(md, ignore_errors=True)
+        _log("live zapret restarted (previous rule)")
+    return rc
+
+
+def _sweep_under_unit(cands, vps, unit_proc, md):
+    """Sweep candidates while the root unit holds the rule+desync.
+    Returns (results, best) — same scoring as sweep()."""
+    results = []
+    best = None
+    i = 1
+    for name, args in cands:
+        _log(f"  probe [{name}] ...")
+        rdy = os.path.join(md, f'ready-{i}')
+        for _ in range(100):
+            if os.path.exists(rdy) or unit_proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        ok, ip, lat = probe_lane()
+        results.append((name, ok, ip, lat))
+        global VPS_IP
+        match = bool(ok and VPS_IP and ip == VPS_IP)
+        verdict = 'MATCH' if match else ('exit ' + ip if ok else 'fail')
+        _log(f"    -> {verdict}" + (f" ({lat}s)" if lat else ""))
+        if match and (best is None or (results[best[0]][3] or 99) > (lat or 99)):
+            best = (len(results) - 1, name, lat)
+        try:
+            open(os.path.join(md, f'go-{i}'), 'w').close()
+        except OSError:
+            pass
+        i += 1
+    return results, best
 
 
 if __name__ == '__main__':

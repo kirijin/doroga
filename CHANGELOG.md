@@ -1,5 +1,27 @@
 # doroga changelog
 
+## v1.11.0 — sudo operations at the bare minimum (2026-12-19)
+
+Prompt-count audit per command; everything batched to one-or-zero:
+
+- zapret probe: was 8-14 root prompts (stop zapret + per-candidate
+  nfqws/iptables + restart). NOW: ONE root systemd-run unit drives the
+  whole sweep via marker files (ready-i/go-i/go-abort) — it stops the
+  live zapret, sweeps every candidate (rule+nfqws per candidate),
+  restarts zapret, and cleans up. Live-verified: exactly ONE unit
+  spawn for the entire probe; zero iptables/nfqws residue; CLEAN-lane
+  short-circuit skips the sweep and restarts zapret promptly.
+- strategy zapret set: was 2 sudo calls (cp .bak + install) -> ONE
+  sudo bash -c (cp -p live unit, then install).
+- zapret on/off, root-setup, uninstall --purge, tun on: already one
+  root call per explicit action (unchanged).
+- reality-direct status: already prompt-free (service state; nft count
+  when readable).
+- plain sweep candidate: bare nfqws is a pass-through (measured) — no
+  desync flags for the baseline.
+- tests unchanged 94/94 (rollback pins updated to the merged sudo
+  form).
+
 ## v1.10.1 — `doroga zapret probe` alias (2026-12-19)
 
 - cmd_zapret gains the probe action (forwards to the strategy

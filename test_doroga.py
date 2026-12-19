@@ -1070,7 +1070,7 @@ Endpoint = 203.0.113.9:51820
         self.assertIn("conf + '.bak'", py)
         self.assertIn("shutil.copy2(conf, conf + '.bak')", py)
         # zapret unit backup
-        self.assertIn("svc + '.bak'", py)
+        self.assertIn('{svc}.bak', py)  # merged sudo form: cp -p preserves the live unit
         self.assertIn("previous unit kept at", py)
 
     def test_menu_no_dead_strategy_entries(self):
@@ -1301,14 +1301,21 @@ class TestZapretProbe(unittest.TestCase):
             'split':   (True, '9.9.9.9', 0.9),
             'ttl':     (False, '', None),
         }
-        real_probe = zp.probe_lane
+        real_probe, real_win, real_linux = zp.probe_lane, zp._win_start, zp.linux_sweep_unit
         import collections
         zp._q = collections.deque(outcomes.values())
         zp.probe_lane = lambda *a, **k: zp._q.popleft()
-        zp._start_driver = lambda args: None  # no real driver in tests
-        results, best = zp.sweep([(n, a) for n, a in zp.CANDIDATES if n in outcomes],
-                                 vps_ip='9.9.9.9')
-        zp.probe_lane = real_probe
+        zp._win_start = lambda args: None  # no real driver in tests
+        # force the WINDOWS per-candidate path (same scoring logic,
+        # no root-unit markers) — the linux unit path is covered by
+        # its own live battery.
+        zp.WINDOWS = True
+        try:
+            results, best = zp.sweep([(n, a) for n, a in zp.CANDIDATES if n in outcomes],
+                                     vps_ip='9.9.9.9')
+        finally:
+            zp.WINDOWS = False
+            zp.probe_lane, zp._win_start = real_probe, real_win
         # best: the MATCHED exit with lowest latency among matches
         self.assertEqual(best[1], 'split', 'lowest-latency IP match must win')
         del zp._q
@@ -1596,7 +1603,7 @@ class TestRevertUndoMechanics(unittest.TestCase):
         mechs = {
             'doroga revert': 'def cmd_revert',
             'awg-engine.json.bak': "conf + '.bak'",
-            'zapret.service.bak': "svc + '.bak'",
+            'zapret.service.bak': '{svc}.bak',
             '`BIN.bak`': "BIN + '.bak'",
             '`tun on`': 'auto-rolling back',
             'config tarball': 'doroga-config-backup',
