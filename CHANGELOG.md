@@ -1,5 +1,18 @@
 # doroga changelog
 
+## v1.8.38 — suite isolation: uninstall tests can no longer touch the real user dir (2026-12-19)
+
+- AUDIT FIND: TestUninstallFlow ran cmd_uninstall against the REAL
+  ~/.config/systemd/user — the os.remove unit loop silently deleted
+  the staged doroga units on every suite run (found during arc
+  finalize parity when the units had vanished a second time).
+- All cmd_uninstall call sites now redirect UNIT_DIR into the temp
+  sandbox and restore it afterwards; fake unit files are pre-created
+  in the sandbox so the removal path is still exercised.
+- NEW guard test: every class test calling cmd_uninstall must
+  sandbox + restore UNIT_DIR (structural pin, self-excluded).
+- tests 78 -> 79.
+
 ## v1.8.37 — uninstaller: proper cleanup + leave-no-traces purge (2026-12-19)
 
 - `doroga uninstall --purge` now tears down the ROOT footprint in ONE

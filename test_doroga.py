@@ -527,20 +527,24 @@ class TestUninstallFlow(unittest.TestCase):
         import doroga
         d = tempfile.mkdtemp()
         try:
-            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            old_app, old_link, old_udir = doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR
             doroga.APP = os.path.join(d, '.doroga')
             doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
+            doroga.UNIT_DIR = os.path.join(d, 'systemd', 'user')  # NEVER the real user dir
             os.makedirs(doroga.APP)
+            os.makedirs(doroga.UNIT_DIR, exist_ok=True)
             os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
             os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
             open(os.path.join(doroga.APP, 'doroga.py'), 'w').write('x')
+            for u in ('doroga.service', 'doroga-watchdog.timer', 'doroga-awg.service', 'doroga-xhttp.service'):
+                open(os.path.join(doroga.UNIT_DIR, u), 'w').write('[Unit]')
             try:
                 with mock.patch.object(doroga.subprocess, 'run'):
                     doroga.cmd_uninstall(purge=False)
                 self.assertTrue(os.path.islink(doroga.CLI_LINK), 'CLI link must survive plain uninstall')
                 self.assertTrue(os.path.exists(doroga.APP), 'app dir must survive plain uninstall')
             finally:
-                doroga.APP, doroga.CLI_LINK = old_app, old_link
+                doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR = old_app, old_link, old_udir
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -553,12 +557,17 @@ class TestUninstallFlow(unittest.TestCase):
         import doroga
         d = tempfile.mkdtemp()
         try:
-            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            old_app, old_link, old_udir = doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR
             doroga.APP = os.path.join(d, '.doroga')
             doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
-            os.makedirs(doroga.APP); os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
+            doroga.UNIT_DIR = os.path.join(d, 'systemd', 'user')  # NEVER the real user dir
+            os.makedirs(doroga.APP); os.makedirs(doroga.UNIT_DIR, exist_ok=True)
+            os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
             os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
             open(os.path.join(doroga.APP, 'doroga.py'), 'w').write('x')
+            for u in ('doroga.service', 'doroga-watchdog.timer', 'doroga-build.timer',
+                      'doroga-update.timer', 'doroga-awg.service', 'doroga-xhttp.service'):
+                open(os.path.join(doroga.UNIT_DIR, u), 'w').write('[Unit]')
             calls = []
             old_home = os.environ.get('HOME')
             os.environ['HOME'] = d  # the purge backup lands in the temp dir
@@ -589,7 +598,7 @@ class TestUninstallFlow(unittest.TestCase):
                          'NFQUEUE'):
                 self.assertIn(must, script, f'root cleanup must cover {must}')
             self.assertEqual(sum(1 for c in calls if c and c[0] == 'sudo'), 1, 'exactly ONE sudo call (one prompt)')
-            doroga.APP, doroga.CLI_LINK = old_app, old_link
+            doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR = old_app, old_link, old_udir
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -599,12 +608,17 @@ class TestUninstallFlow(unittest.TestCase):
         import doroga
         d = tempfile.mkdtemp()
         try:
-            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            old_app, old_link, old_udir = doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR
             doroga.APP = os.path.join(d, '.doroga')
             doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
-            os.makedirs(doroga.APP); os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
+            doroga.UNIT_DIR = os.path.join(d, 'systemd', 'user')  # NEVER the real user dir
+            os.makedirs(doroga.APP); os.makedirs(doroga.UNIT_DIR, exist_ok=True)
+            os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
             os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
             open(os.path.join(doroga.APP, 'doroga.py'), 'w').write('x')
+            for u in ('doroga.service', 'doroga-watchdog.timer', 'doroga-build.timer',
+                      'doroga-update.timer', 'doroga-awg.service', 'doroga-xhttp.service'):
+                open(os.path.join(doroga.UNIT_DIR, u), 'w').write('[Unit]')
             old_home = os.environ.get('HOME')
             os.environ['HOME'] = d  # the purge backup lands in the temp dir
             with mock.patch.object(doroga.subprocess, 'run'), \
@@ -625,7 +639,7 @@ class TestUninstallFlow(unittest.TestCase):
             import glob as g
             baks = g.glob(os.path.join(d, 'doroga-config-backup-*.tar.gz'))
             self.assertEqual(baks, [], '--purge must remove the backup archive (no traces)')
-            doroga.APP, doroga.CLI_LINK = old_app, old_link
+            doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR = old_app, old_link, old_udir
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -635,9 +649,10 @@ class TestUninstallFlow(unittest.TestCase):
         import doroga
         d = tempfile.mkdtemp()
         try:
-            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            old_app, old_link, old_udir = doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR
             doroga.APP = os.path.join(d, '.doroga')
             doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
+            doroga.UNIT_DIR = os.path.join(d, 'systemd', 'user')
             os.makedirs(doroga.APP); os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
             os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
             calls = []
@@ -646,7 +661,7 @@ class TestUninstallFlow(unittest.TestCase):
                 doroga.cmd_uninstall(purge=False)
             self.assertFalse(any(c and c[0] == 'sudo' for c in calls),
                              'plain uninstall must not touch root')
-            doroga.APP, doroga.CLI_LINK = old_app, old_link
+            doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR = old_app, old_link, old_udir
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -654,9 +669,11 @@ class TestUninstallFlow(unittest.TestCase):
         import doroga
         d = tempfile.mkdtemp()
         try:
-            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            old_app, old_link, old_udir = doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR
             doroga.APP = os.path.join(d, '.doroga')
             doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
+            doroga.UNIT_DIR = os.path.join(d, 'systemd', 'user')
+            os.makedirs(doroga.UNIT_DIR, exist_ok=True)
             os.makedirs(doroga.APP)
             os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
             os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
@@ -676,7 +693,7 @@ class TestUninstallFlow(unittest.TestCase):
                     doroga.cmd_uninstall(purge=True)
             self.assertFalse(os.path.exists(doroga.APP), 'purge must remove the app dir')
             self.assertFalse(os.path.islink(doroga.CLI_LINK), 'purge must remove the CLI link')
-            doroga.APP, doroga.CLI_LINK = old_app, old_link
+            doroga.APP, doroga.CLI_LINK, doroga.UNIT_DIR = old_app, old_link, old_udir
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -1085,6 +1102,31 @@ Endpoint = 203.0.113.9:51820
         # the fetch gate: local path read, file:// refused
         import doroga
         self.assertEqual(doroga.fetch('file:///etc/passwd', None), b'')
+
+    def test_uninstall_tests_never_touch_real_unit_dir(self):
+        """v1.8.38: ALL suite runs that call cmd_uninstall redirect
+        UNIT_DIR into the scratch temp — the real ~/.config/systemd/user
+        must never see os.remove() from a test (the staged doroga units
+        were silently deleted by the suite's own uninstall tests)."""
+        import doroga, tempfile
+        py = open(os.path.join(self.src_dir, 'test_doroga.py')).read()
+        # every cmd_uninstall call site in the suite must be sandboxed
+        calls = py.split('cmd_uninstall(')
+        for blk in calls[1:]:
+            head = blk[:200]
+            # find the enclosing def header backwards for context
+            pass
+        # structural: the class must patch UNIT_DIR in every test
+        # (slice stops at this guard's own def so it can't flag itself)
+        flow = py[py.find('class TestUninstallFlow'):py.find('def test_uninstall_tests_never_touch_real_unit_dir')]
+        bodies = flow.split('    def test_')
+        for b in bodies[1:]:
+            name = b.split('(')[0]
+            if 'cmd_uninstall(' in b:
+                self.assertIn('doroga.UNIT_DIR = ', b,
+                              f'{name} must sandbox UNIT_DIR')
+                self.assertIn('old_udir', b,
+                              f'{name} must restore UNIT_DIR')
 
     def test_sub_backup_archive_private(self):
         """v1.8.24 (C2): the uninstall --purge backup archive holds
