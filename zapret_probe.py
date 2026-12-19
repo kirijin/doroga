@@ -131,45 +131,6 @@ def probe_lane(port=TEST_PORT, handshake_s=12, exit_s=8):
 
 # ----------------------------------------------------------- drivers
 
-def _linux_start(args):
-    """DEPRECATED per-candidate driver. Kept for the Windows-neutral
-    sweep() contract (single probe under one strategy); the real sweep
-    uses _linux_sweep_unit() so ONE root prompt covers the whole run."""
-    if not args:
-        return lambda: None
-    script = ("iptables -t mangle -D OUTPUT -p udp --dport 51820 "
-              "-j NFQUEUE --queue-num 201 2>/dev/null; "
-              "iptables -t mangle -I OUTPUT -p udp --dport 51820 "
-              "-j NFQUEUE --queue-num 201 && "
-              f"{NFQWS} --qnum=201 {args} "
-              "& WPID=$!; "
-              "trap 'kill $WPID 2>/dev/null; "
-              "iptables -t mangle -D OUTPUT -p udp --dport 51820 "
-              "-j NFQUEUE --queue-num 201 2>/dev/null' EXIT TERM INT; "
-              "sleep 900")
-    proc = subprocess.Popen(
-        ['systemd-run', '--unit', 'doroga-zpret-probe', '--pipe', '--wait',
-         '-p', 'User=root', 'sh', '-c', script],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(2)
-
-    def stop():
-        subprocess.run(['systemctl', 'stop', 'doroga-zpret-probe'],
-                       capture_output=True, text=True, timeout=60)
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        subprocess.run(
-            ['systemd-run', '--pipe', '--wait', '-p', 'User=root',
-             'sh', '-c',
-             "iptables -t mangle -D OUTPUT -p udp --dport 51820 "
-             "-j NFQUEUE --queue-num 201 2>/dev/null"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
-    return stop
-
-
 def linux_sweep_unit(candidates, marker_dir):
     """ONE root unit drives the ENTIRE sweep: stop zapret, then for
     each candidate add the 51820-only rule, start nfqws, wait for the
@@ -253,10 +214,6 @@ def _win_start(args):
         except subprocess.TimeoutExpired:
             proc.kill()
     return stop
-
-
-def _start_driver(args):
-    return _win_start(args) if WINDOWS else _linux_start(args)
 
 
 # ------------------------------------------------------------- sweep

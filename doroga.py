@@ -21,6 +21,16 @@ Subcommands:
   uninstall [--purge]     stop, disable, remove units; --purge removes
                           the app dir (backed up first)
   strategy <proto> <param>  per-protocol tuning (zapret/reality/awg/port/mux)
+                           zapret probe = auto-detector: sweeps desync
+                           strategies over the AWG lane (udp/51820 only),
+                           ONE root prompt for the whole run
+  zapret probe [--apply]   alias for strategy zapret probe
+  start | stop             start/stop core+engines; start also sets the
+                           run_enabled marker, stop clears it (a build
+                           or deferred update NEVER auto-starts the core
+                           until run_enabled exists — the cut decides)
+  tun on|off|status        TUN lifecycle; tun on sets run_enabled,
+                           tun off keeps the socks-only service running
   sub add|diana|list|remove  import ANY subscription (link, file path,
                              protocol URI, awg profile) | diana = built-in feed
   zapret status|install|on|off   lifecycles the (manual-only) desync service

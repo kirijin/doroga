@@ -1,5 +1,18 @@
 # doroga changelog
 
+## v1.12.2 — immaculate-pass + pin ceremony (2026-12-20)
+
+- Release discipline enforced: install.sh + doroga-win.ps1 pins moved
+  to v1.12.2 in the SAME commit as the tag (v1.12.1 silently shipped
+  with pins at v1.12.0 — fresh installs would have MISSED the
+  unorthodox fixes incl. the probe-unit self-kill fix).
+- Dead code removed from zapret_probe.py (_start_driver +
+  _linux_start; the Linux sweep uses the single-root-unit driver).
+- docstring + README: run_enabled semantics, `zapret probe` on the
+  command surface, the pin/release discipline documented; test count
+  94 -> 99.
+- tests unchanged at 99/99.
+
 ## v1.12.1 — unorthodox-issue finds (2026-12-20)
 
 Four non-evident issues found by targeted hypothesis-probing:

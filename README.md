@@ -39,6 +39,14 @@ doroga switch sb      # pick a tier: sb, awg, 4diana, us, de
 doroga status         # selector, tier health, engines
 ```
 
+> [!IMPORTANT] run_enabled — who may start the core
+> `doroga start`, `doroga tun on` and the cut sequence are the ONLY
+> actions that set `~/.doroga/run_enabled`. Until it exists, `build`
+> and deferred core updates apply configs/binary swaps but NEVER start
+> the core (pre-cut staging stays inert). `doroga stop` clears it.
+> A core that is already RUNNING is always restarted by a build — a
+> live process must never keep a stale config.
+
 On-demand extras (never auto-installed):
 
 ```console
@@ -62,9 +70,13 @@ doroga update                # rule-sets; auto-updates the core when possible
 doroga start | stop | restart
 doroga tun on | off | status
 doroga strategy <proto> <param>   # zapret presets, awg junk/padding,
-                                   # port map — per-link REALITY tuning lives
-                                   # in subscription links (per-node since
-                                   # v1.8.20), not in a global strategy
+                                   # port map — per-link REALITY tuning
+                                   # lives in subscription links (per-node
+                                   # since v1.8.20), not in a global
+                                   # strategy file
+doroga zapret probe [--apply]  # AUTO-DETECT the best desync strategy
+                                   # (sweeps udp/51820-only candidates,
+                                   # ONE root prompt for the whole run)
 doroga reality-direct status|refresh|install|remove
 doroga sub add <url> [name]  # auto-detect format, convert, import
 doroga zapret status|install|on|off
@@ -405,11 +417,24 @@ The regression suite is self-contained (no network, no root):
 python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
 ```
 
-94 tests cover the URI/converter pipeline, universal import (paths,
+99 tests cover the URI/converter pipeline, universal import (paths,
 protocol links, markdown, awg profiles), tier building, atomic writes,
 the reality-direct derivation (VPS baseline + override semantics), the
-fork-core wiring, rollback safeguards, the Windows shim, and the
-zapret prober — every release-regression pin.
+fork-core wiring, rollback safeguards, the Windows shim, the
+run_enabled gate, and the zapret prober — every release-regression pin.
+
+## Release discipline
+
+- Installers pin an **audited release tag**, never `latest` (a
+  re-pointable target would let a compromised push install itself).
+  `DOROGA_TAG` (Linux) / `DOROGA_REF` (Windows) override for testing.
+- Every release bumps the pin in `install.sh` + `windows/doroga-win.ps1`
+  in the same commit that cuts the tag — a fresh install or an upgrade
+  always serves the release it names, and the pinned tag always ships
+  the release that bumped it.
+- Release tarballs are built with `./make-release-tarball.sh <tag>`
+  (git archive), so git-ignored worktree junk can never enter an
+  artifact.
 
 ## Troubleshooting
 
