@@ -1,5 +1,31 @@
 # doroga changelog
 
+## v1.12.8 — red team vs blue team (2026-12-20)
+
+RED TEAM (attacker lens; all probes on the sandbox VM / source — the
+production host and Throne were never touched):
+
+- R1 FIRM (fixed): cmd_update's zip read had NO decompressed-size
+  cap — a malicious archive declaring a huge entry materializes
+  fully in RAM (supply-chain memory DoS). The central-directory
+  declared size is now checked (>64MB skipped) BEFORE any read.
+- R2 defused w/ proof: root-setup setcap's a user-owned binary —
+  an in-place overwrite DROPS the capability xattr (tested), dirs
+  are 0755 single-user; no cross-user caps leak exists.
+- R3 defused w/ proof: all secret files (config, awg-engine,
+  subs, hosts, xray) verified 0600; earlier 'world-readable' flags
+  were a faulty probe (cut -c4 on a 3-char mode — blue team's own
+  probe error, logged honestly).
+- R4 defused w/ proof: zapret stop removes its NFQUEUE rule
+  (ExecStopPost, live-tested: rule gone after stop).
+- R5 (H, no change): no tarball .sha256 sidecar for install.sh —
+  Windows cores verify via sidecar; Linux transport relies on
+  HTTPS + tag pinning (the threat the tag-pin fork already closed);
+  noted as a H-level hardening candidate only.
+- R6 clean: root-owned binaries, no caps on system copies.
+- tests 105 -> 106 (zip-bomb guard pin incl. the source-shape and
+  central-dir expression probes).
+
 ## v1.12.7 — repeat-discover round D: the uninstall resurrection race (2026-12-20)
 
 - B: LIVE-FOUND — after uninstall, doroga.service stayed ACTIVE with

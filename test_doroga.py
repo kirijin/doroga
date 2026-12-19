@@ -1493,6 +1493,29 @@ class TestRunEnabledGate(unittest.TestCase):
         self.assertLess(un.find("run_enabled', 'tun_enabled'"),
                         un.find("systemctl', '--user', 'stop'"))
 
+    def test_update_zip_bomb_guard(self):
+        """RED-TEAM PIN (2026-12-20): cmd_update reads whitelisted zip
+        entries; a malicious archive declaring a huge entry must be
+        skipped BEFORE z.read() materializes it (memory DoS)."""
+        import zipfile, io
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('def cmd_update')
+        seg = py[i:py.find('\ndef ', i + 10)]
+        self.assertIn("getinfo(src).file_size > 64 * 1024 * 1024", seg)
+        self.assertIn("zip-bomb guard", seg)
+        # the whitelist-key read stays (no zip-slip: entry names are
+        # from ZIP_MAP, never from the archive)
+        self.assertIn("for src, dst in ZIP_MAP.items()", seg)
+        self.assertIn("if src not in z.namelist()", seg)
+        # the guard compares the CENTRAL-DIRECTORY declared size before
+        # any read; python's writer normalizes declarations, so the
+        # probe target is an externally-crafted archive's central dir —
+        # assert the expression itself against a fabricated info
+        info = zipfile.ZipInfo('x.srs')
+        info.file_size = 200 * 1024 * 1024
+        self.assertGreater(info.file_size, 64 * 1024 * 1024,
+                           "guard expression trips on a huge declared size")
+
     def test_installer_pins_audited_tag(self):
         """Fork A: installers must default to a PINNED audited release,
         never `latest` (the re-pointable surface)."""

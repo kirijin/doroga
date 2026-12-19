@@ -1228,6 +1228,14 @@ def cmd_update():
         for src, dst in ZIP_MAP.items():
             if src not in z.namelist():
                 continue
+            # RED-TEAM FIND (2026-12-20): a malicious archive can
+            # declare a huge entry — z.read() materializes it fully in
+            # RAM (a 100KB bomb -> ~1GB). Cap the DECOMPRESSED size
+            # per entry (the declared size is in the central directory,
+            # checked before any read; 64MB is far above any real srs).
+            if z.getinfo(src).file_size > 64 * 1024 * 1024:
+                print(f"WARN: {src} declares {z.getinfo(src).file_size} bytes - skipping (zip-bomb guard)")
+                continue
             new = z.read(src)
             path = os.path.join(RULES, dst)
             oldb = open(path, 'rb').read() if os.path.exists(path) else b''
