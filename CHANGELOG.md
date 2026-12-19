@@ -1,5 +1,15 @@
 # doroga changelog
 
+## v1.9.3 — installer stage 8 fix: clash-api auth + direct core launch (VM battery)
+
+- stage 8 poll 401'd: /proxies/sel needs the Bearer token from
+  experimental.clash_api.secret — the poll now reads it from the
+  built config.
+- doroga-core.cmd launches sing-box.exe directly (no python execv
+  indirection in the autostart path).
+- VM battery: stages 1-7 green on v1.9.2; stage 8 diagnosed via
+  direct-core probe (ALIVE + 401).
+
 ## v1.9.2 — rule-set format explicit (go1.27 core schema) (2026-12-19)
 
 - The Windows fork build (go1.27.5 toolchain) rejects implicit .srs

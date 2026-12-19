@@ -13,7 +13,7 @@ param([switch]$DryRun, [switch]$Force)
 $ErrorActionPreference = 'Continue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.9.2' }
+$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.9.3' }
 $Repo  = 'kirijin/doroga'
 $Root  = Join-Path $env:USERPROFILE '.doroga'
 $Bin   = Join-Path $Root 'bin'
@@ -207,16 +207,27 @@ Ok "config built"
 Step "8. scheduled tasks (onlogon + run now)"
 if (-not $DryRun) {
   $coreCmd = Join-Path $Root 'doroga-core.cmd'
-  Set-Content -Encoding ascii -Path $coreCmd -Value ("@echo off`r`n`"" + $pyCmd + "`" `"$Root\doroga.py`" run")
+  # direct exe launch (no python execv indirection in the autostart path)
+  Set-Content -Encoding ascii -Path $coreCmd -Value ("@echo off`r`n`"" + (Join-Path $Bin 'sing-box.exe') + "`" run -c `"$Root\config.json`"")
   schtasks /create /tn doroga-core /tr "`"$coreCmd`"" /sc onlogon /f | Out-Null
   if ($LASTEXITCODE -ne 0) { Fail "schtasks create failed (doroga-core)" }
   schtasks /run /tn doroga-core | Out-Null
+  # poll the clash-api WITH the secret (the API 401s without it)
+  $secret = ''
+  try {
+    $cfg = Get-Content (Join-Path $Root 'config.json') -Raw | ConvertFrom-Json
+    $secret = $cfg.experimental.clash_api.secret
+  } catch { }
   $ok = $false
   foreach ($i in 1..24) {
     Start-Sleep -Seconds 5
-    try { $m = Invoke-RestMethod 'http://127.0.0.1:9097/proxies/sel' -TimeoutSec 5; if ($m) { $ok = $true; break } } catch { }
+    try {
+      $h = @{ Authorization = "Bearer $secret" }
+      $m = Invoke-RestMethod 'http://127.0.0.1:9097/proxies/sel' -Headers $h -TimeoutSec 5
+      if ($m) { $ok = $true; break }
+    } catch { }
   }
-  if ($ok) { Ok "core serving on 127.0.0.1:9097" } else { Fail "core did not answer after start" }
+  if ($ok) { Ok "core serving on 127.0.0.1:9097" } else { Fail "core did not answer after start (log: $Root\doroga.log)" }
   schtasks /create /tn doroga-watchdog /tr "`"$pyCmd`" `"$Root\doroga.py`" watchdog" /sc minute /mo 20 /f | Out-Null
   schtasks /create /tn doroga-update /tr "`"$pyCmd`" `"$Root\doroga.py`" update" /sc hourly /mo 6 /f | Out-Null
   Ok "doroga-watchdog (20m) + doroga-update (6h) scheduled"
