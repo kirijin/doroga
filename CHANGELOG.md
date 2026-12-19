@@ -1,5 +1,30 @@
 # doroga changelog
 
+## v1.9.0 — Windows installer (Path A native; Flowseal zapret) (2026-12-19)
+
+- windows/doroga-win.ps1: native Windows installer (PS 5.1). Reality-
+  driven stages ([rA] discipline, no state file); tag-pin to v1.9.0;
+  named-refusal prereq probe (Win10+, python 3.11+ via py launcher OR
+  the Programs\Python direct-path scan); gates before swap; cores
+  SHA256-verified; zapret = Flowseal's WINDOWS build (winws2.exe +
+  WinDivert, admin-elevated, AWG-lane-only desync udp 51820 — the
+  REALITY ports stay untouched, same poison lesson as Linux). Linux
+  doroga keeps bol-van's Linux zapret unchanged.
+- windows/path_shims.py: platform shim — systemctl lifecycle ->
+  schtasks (is-active via task query RUNNING, restart -> end+run),
+  nft/iptables/setcap/getcap -> named no-ops; correctness pinned by
+  TestWindowsShim (2 tests, fake schtasks).
+- windows/doroga-win-uninstall.ps1: backup-first teardown, --purge
+  leave-no-traces (same contract as the Linux uninstaller).
+- release assets: sing-box-windows-amd64.exe (fork, with_awg),
+  xray-windows-amd64.exe, sha256 sidecars for both.
+- S1 spike: fork builds clean for windows/amd64 (go1.27.5,
+  with_awg+clash_api+utls), runs on Win11 26100, configs check. The
+  VM egress swallows AWG UDP handshakes for ANY guest (Linux control
+  proved identical) — live Windows handshake deferred to native
+  network.
+- tests 90 -> 92 (TestWindowsShim).
+
 ## v1.8.39 — revert/undo thorough testing; apply_pending pre-check (2026-12-19)
 
 Thorough behavioral testing of every undo mechanism surfaced ONE real

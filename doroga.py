@@ -1976,5 +1976,14 @@ def main():
     else:
         print(__doc__); sys.exit(1)
 
+# platform shim: on Windows, translate the Linux lifecycle surface to
+# scheduled tasks and no-op the root-only tools (nft/setcap). The
+# tunnel-side code (cores, configs, imports, routing logic) is identical.
+try:
+    from windows import path_shims as _ps
+    _ps.install()
+except ImportError:
+    pass  # linux: no shim needed
+
 if __name__ == '__main__':
     main()

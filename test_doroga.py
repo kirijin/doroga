@@ -1217,6 +1217,54 @@ Endpoint = 203.0.113.9:51820
         self.assertIn('doroga reality-direct status', readme)
         self.assertNotIn('alpha-bypass', readme)
 
+class TestWindowsShim(unittest.TestCase):
+    """v1.9.0: the Windows path_shims translation — systemctl lifecycle
+    -> schtasks, root-only tools -> no-ops. Tested on Linux with a fake
+    schtasks (the translation logic is platform-agnostic)."""
+
+    def setUp(self):
+        self.src_dir = os.path.dirname(os.path.abspath(__file__))
+
+    def _shim(self):
+        import importlib.util, sys as _s
+        p = os.path.join(self.src_dir, 'windows', 'path_shims.py')
+        spec = importlib.util.spec_from_file_location('path_shims_test', p)
+        ps = importlib.util.module_from_spec(spec)
+        _s.modules['path_shims_test'] = ps
+        spec.loader.exec_module(ps)
+        ps.WINDOWS = True
+        return ps
+
+    def test_shim_lifecycle_mapping(self):
+        ps = self._shim()
+        import types as _t
+        calls = []
+        def fake_sch(args, *a, **k):
+            calls.append(list(args))
+            if '/query' in args:
+                return _t.SimpleNamespace(returncode=0, stdout='TaskName: X\nStatus: Running', stderr='')
+            return _t.SimpleNamespace(returncode=0, stdout='', stderr='')
+        ps._schtasks = fake_sch
+        r = ps._win_run(['systemctl', '--user', 'is-active', 'doroga.service'])
+        self.assertEqual(r.stdout.strip(), 'active')
+        self.assertEqual(calls[-1], ['/query', '/tn', 'doroga-core'])
+        # restart maps to end+run on doroga-core
+        ps._win_run(['systemctl', '--user', 'restart', 'doroga.service'])
+        self.assertEqual(calls[-2], ['/end', '/tn', 'doroga-core'])
+        self.assertEqual(calls[-1], ['/run', '/tn', 'doroga-core'])
+        # awg/xhttp tasks map
+        ps._win_run(['systemctl', '--user', 'stop', 'doroga-awg.service'])
+        self.assertEqual(calls[-1], ['/end', '/tn', 'doroga-awg'])
+
+    def test_shim_root_tools_noop(self):
+        ps = self._shim()
+        r = ps._win_run(['nft', 'list', 'table', 'ip', 'x'])
+        self.assertEqual(r.returncode, 0, 'nft must no-op on Windows')
+        r = ps._win_run(['setcap', 'cap_net_admin,cap_net_raw+ep', '/x'])
+        self.assertEqual(r.returncode, 0, 'setcap must no-op on Windows')
+        r = ps._win_run(['getcap', '/x'])
+        self.assertEqual(r.returncode, 0, 'getcap must no-op on Windows')
+
 class TestRevertUndoMechanics(unittest.TestCase):
     """v1.8.39: BEHAVIORAL tests of the revert/undo mechanics — the rollback
     paths run for real in a sandbox, not just string-pinned."""
