@@ -829,6 +829,28 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertNotIn('[IP', tun_blk)
         self.assertNotIn('[TOKEN', tun_blk)
 
+    def test_rollback_safeguards_present(self):
+        """v1.8.33: every destructive action carries an undo path.
+        - build keeps config.json.bak before replacing; `doroga revert`
+          restores it and restarts (the undo button for a bad build)
+        - strategy awg preserves awg-engine.json.bak before mutation
+        - strategy zapret set keeps /etc zapret.service.bak via sudo
+        - (pre-existing, pinned elsewhere): BIN.bak binary rollback,
+          staged-core atomicity, purge-backup tarball, tun auto-rollback
+        """
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        # config backup + revert
+        self.assertIn("shutil.copy2(CONF, CONF + '.bak')", py)
+        self.assertIn('def cmd_revert()', py)
+        self.assertIn("'revert': cmd_revert}", py)
+        self.assertIn("shutil.copy2(bak, CONF)", py)
+        # awg engine backup
+        self.assertIn("conf + '.bak'", py)
+        self.assertIn("shutil.copy2(conf, conf + '.bak')", py)
+        # zapret unit backup
+        self.assertIn("svc + '.bak'", py)
+        self.assertIn("previous unit kept at", py)
+
     def test_menu_no_dead_strategy_entries(self):
         """The strategy menu must not advertise removed per-provider
         commands (reality sni/fp writes, mux on/off)."""

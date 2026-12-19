@@ -299,6 +299,23 @@ source in a container: no host build toolchain needed. The xray engine
 ships as a release asset. Runs on any Linux where you have a user account;
 the only root matter in the default path is one sudo prompt for TUN caps.
 
+## Rollback map (every destructive action has an undo)
+
+| Action | Safe by | Undo |
+|---|---|---|
+| `build` (config replace) | `config.json.bak` written before replace | `doroga revert` |
+| `strategy awg junk/padding` | `awg-engine.json.bak` (first mutation, never clobbered) | copy .bak back + engine restart |
+| `strategy zapret set` | `/etc/systemd/system/zapret.service.bak` via sudo | `sudo cp` back + restart |
+| core update (staged) | `STAGED_BIN` applied only when tunnel dead; `BIN.bak` | auto-rollback in `apply_pending` |
+| `tun on` | auto-rollback on failed interface/traffic check | automatic, or `doroga tun off` |
+| `uninstall --purge` | config tarball `~/doroga-config-backup-<uid>.tar.gz` (0600) | extract the tarball |
+| `reality-direct refresh` | idempotent re-derivation | re-run root-setup or refresh |
+| tier failover | selector returns to best tier | watchdog auto-recovers |
+
+`doroga revert` restores the last confirmed-working config and restarts
+the core — the undo button for a build that passed `check` but broke
+routing at runtime (verified byte-identical round-trip).
+
 ## Testing
 
 The regression suite is self-contained (no network, no root):

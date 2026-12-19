@@ -25,6 +25,7 @@ Subcommands:
   zapret status|install|on|off   lifecycles the (manual-only) desync service
   awg status|install|on|off      lifecycles the (on-demand) AWG engine
   reality-direct status|install|remove|refresh  REALITY direct unit (root-setup core)
+  revert                  restore the last working config (build undo)
 """
 import base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
 import urllib.error
@@ -868,6 +869,11 @@ def cmd_build(force=False):
     print("check rc:", r.returncode, f"(via {'staged fork' if check_bin == STAGED_BIN else 'current'} core)")
     if r.returncode != 0:
         print(r.stderr[:400]); os.remove(tmp_conf); sys.exit(1)
+    # rollback safety: keep the previous WORKING config before replacing
+    # (a syntactically-valid but semantically-broken build must never
+    # destroy the last known-good one — `doroga revert` restores it)
+    if os.path.exists(CONF):
+        shutil.copy2(CONF, CONF + '.bak')
     os.replace(tmp_conf, CONF)
     h = hashlib.sha256(open(CONF, 'rb').read()).hexdigest()
     prev = open(LAST_HASH).read().strip() if os.path.exists(LAST_HASH) else ''
@@ -894,6 +900,25 @@ def cmd_build(force=False):
         else:
             subprocess.run(['systemctl', '--user', 'start', 'doroga.service'])
         print("tunnel dead: config applied immediately")
+
+def cmd_revert():
+    """Restore the last working config (config.json.bak is written by
+    every successful build) and restart the core. The undo button for
+    a build that passed `check` but broke routing at runtime."""
+    bak = CONF + '.bak'
+    if not os.path.exists(bak):
+        print("no backup at", bak, "- nothing to revert"); sys.exit(1)
+    if not os.path.exists(CONF):
+        print("no config at", CONF, "- cannot revert"); sys.exit(1)
+    cur = hashlib.sha256(open(CONF, 'rb').read()).hexdigest()
+    old = hashlib.sha256(open(bak, 'rb').read()).hexdigest()
+    if cur == old:
+        print("config is already the backup version; nothing to do")
+        return
+    shutil.copy2(bak, CONF)
+    os.chmod(CONF, 0o600)
+    subprocess.run(['systemctl', '--user', 'restart', 'doroga.service'])
+    print("reverted to the previous config (restarted); verify: doroga status")
 
 # ---------------- watchdog ----------------
 
@@ -1334,7 +1359,9 @@ def cmd_strategy(args):
                 txt2 = _re.sub(r'^ExecStart=.*$', base + newargs, txt2, count=1, flags=_re.M)
             staged = os.path.join(APP, 'zapret.service.new')
             open(staged, 'w').write(txt2)
-            print(f"staged new unit at {staged} (defensive copy of the live unit written via sudo)")
+            # rollback safety: preserve the live unit before overwriting it
+            sh(['sudo', 'cp', '-p', svc, svc + '.bak'], 30)
+            print(f"staged new unit at {staged}; previous unit kept at {svc}.bak")
             r = sh(['sudo', 'install', '-m', '644', staged, svc], 30)
             if r.returncode != 0:
                 print("FAIL: sudo install could not update", svc); sys.exit(1)
@@ -1358,6 +1385,11 @@ def cmd_strategy(args):
         if not os.path.exists(conf):
             print("no awg-engine.json — provision the AWG engine config first"); sys.exit(1)
         def setkey(k, v):
+            # rollback safety: preserve the pre-tweak engine config once,
+            # before the first mutation (strategy awg junk/padding)
+            if not os.path.exists(conf + '.bak'):
+                shutil.copy2(conf, conf + '.bak')
+                os.chmod(conf + '.bak', 0o600)
             eng = json.load(open(conf))
             # the amnezia-box fork schema: awg is an ENDPOINT (type "awg")
             # carrying the junk params; route.final routes traffic to its tag
@@ -1714,7 +1746,7 @@ def main():
          'install': cmd_install, 'tun': cmd_tun,
          'stop': cmd_stop, 'start': cmd_start, 'restart': cmd_restart,
          'strategy': cmd_strategy, 'sub': cmd_sub,
-         'zapret': cmd_zapret, 'awg': cmd_awg, 'reality-direct': cmd_reality_direct}
+         'zapret': cmd_zapret, 'awg': cmd_awg, 'reality-direct': cmd_reality_direct, 'revert': cmd_revert}
     if cmd == 'uninstall':
         cmd_uninstall(purge='--purge' in sys.argv)
     elif cmd == 'check':

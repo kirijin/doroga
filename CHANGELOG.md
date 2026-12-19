@@ -1,5 +1,20 @@
 # doroga changelog
 
+## v1.8.33 — rollback layer (2026-12-19)
+
+Every destructive action now carries a proven undo:
+- build keeps config.json.bak before the replace; NEW `doroga revert`
+  restores the last working config and restarts (verified byte-identical
+  round-trip in an isolated scratch).
+- strategy awg junk/padding preserves awg-engine.json.bak on the first
+  mutation (never clobbered by later tweaks).
+- strategy zapret set keeps /etc/systemd/system/zapret.service.bak via
+  sudo before overwriting.
+- README Rollback map table: action -> safety -> undo for all eight
+  mutating paths (config, awg engine, zapret unit, staged core, tun,
+  purge, reality-direct refresh, tier failover).
+- Tests 70 -> 71 (rollback-safeguards pin).
+
 ## v1.8.32 — pearl polish (2026-12-19)
 
 Documentation and wording aligned with the v1.8.31 reality:
