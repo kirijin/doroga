@@ -13,7 +13,7 @@ param([switch]$DryRun, [switch]$Force)
 $ErrorActionPreference = 'Continue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.9.3' }
+$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.9.4' }
 $Repo  = 'kirijin/doroga'
 $Root  = Join-Path $env:USERPROFILE '.doroga'
 $Bin   = Join-Path $Root 'bin'
@@ -112,6 +112,7 @@ New-Item -ItemType Directory -Path $Bin -Force | Out-Null
 Copy-Item (Join-Path $stage 'doroga.py') $Root -Force
 New-Item -ItemType Directory -Path (Join-Path $Root 'windows') -Force | Out-Null
 Copy-Item (Join-Path $stage 'windows\path_shims.py') (Join-Path $Root 'windows\path_shims.py') -Force
+Copy-Item (Join-Path $stage 'windows\doroga-win-uninstall.ps1') (Join-Path $Root 'windows\doroga-win-uninstall.ps1') -Force
 Copy-Item (Join-Path $stage 'test_doroga.py') (Join-Path $Root 'test_doroga.py') -Force
 # virgin-only configs (never clobber live ones out of a fresh tarball)
 if (-not (Test-Path (Join-Path $Root 'hosts.json'))) {
@@ -191,6 +192,12 @@ if ($zap) {
   }
 }
 if (-not $zap) { Warn "zapret NOT installed - tunnel still works; DPI-layer unavailable (optional by design)" }
+
+# verify the uninstaller landed (presence gate — the VM battery found
+# it missing: the final report referenced a file stage 4 never placed)
+$uninst = Join-Path $Root 'windows\doroga-win-uninstall.ps1'
+if (-not (Test-Path $uninst)) { Fail "uninstaller missing at $uninst - release tarball incomplete" }
+Ok "uninstaller in place"
 
 # ---- 7. build config + first tier set (4Diana bundled) ----
 Step "7. build the config (4Diana bundled feed)"

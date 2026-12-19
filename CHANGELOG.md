@@ -1,5 +1,13 @@
 # doroga changelog
 
+## v1.9.4 — uninstaller must be deployed + presence gate (VM battery)
+
+- VM battery: the final report referenced
+  windows\doroga-win-uninstall.ps1 but stage 4 never copied it — the
+  uninstall path was broken on a fresh install. Stage 4 now ships the
+  uninstaller; a presence gate after stage 6 fails fast when the
+  release tarball is missing it.
+
 ## v1.9.3 — installer stage 8 fix: clash-api auth + direct core launch (VM battery)
 
 - stage 8 poll 401'd: /proxies/sel needs the Bearer token from
