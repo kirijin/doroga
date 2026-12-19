@@ -1344,6 +1344,15 @@ def cmd_install():
     for name, body in units().items():
         open(os.path.join(UNIT_DIR, name), 'w').write(body)
     subprocess.run(['systemctl', '--user', 'daemon-reload'])
+    # INSTALL = THE CUT'S DECISION POINT: arming units + timers is only
+    # meaningful when the cut has happened. Set run_enabled HERE (the
+    # gate's marker) so the armed state and the marker can never
+    # disagree: after install, builds/updates restart the core, and the
+    # boot autostart (enable) is consistent with the contract. Before
+    # install (pre-cut staging), nothing is enabled AND the marker is
+    # absent — the staged host stays inert (found 2026-12-20: install
+    # enabled+started the core behind the gate's back).
+    open(os.path.join(APP, 'run_enabled'), 'w').close()
     subprocess.run(['systemctl', '--user', 'enable', '--now',
                      'doroga.service', 'doroga-watchdog.timer', 'doroga-build.timer', 'doroga-update.timer'])
     print("installed: units + timers enabled; CLI at", CLI_LINK)
@@ -1452,11 +1461,12 @@ def cmd_tun(arg):
         # socks-only service; only `doroga stop` ends run-enabled
         print("tun disabled flag set; rebuilding")
         cmd_build(force=True)
+        # NO explicit start here: the build gate decides. With the
+        # marker (normal tun off) the gate starts the socks-only core;
+        # without it (stop was called first) the core must stay off on
+        # a pre-cut host — an explicit start would violate the cut
+        # contract (found in the stop->tun off edge, 2026-12-20).
         time.sleep(3)
-        # socks-only mode needs the core RUNNING — start it explicitly
-        # (the run_enabled marker is gone, so the build didn't start it)
-        sh(['systemctl', '--user', 'start', 'doroga.service'], 15)
-        time.sleep(2)
         iface = sh(['ip', '-br', 'addr', 'show', 'doroga0'], 10)
         print("doroga0 after rebuild:", iface.stdout.strip() or "gone (clean teardown)")
         print("socks-only mode restored; probe:", probe(8) or "FAILED")
@@ -1766,16 +1776,23 @@ def cmd_strategy(args):
 
 
 def cmd_restart():
-    """Restart core + engines (doroga restart)."""
+    """Restart core + engines (doroga restart). Exits non-zero if the
+    core fails to come back (a failed restart must be a failed CLI)."""
     sh(['systemctl', '--user', 'restart', 'doroga.service'], 20)
     for unit, cfgf in (('doroga-awg.service', 'awg-engine.json'),
                         ('doroga-xhttp.service', 'xray-engine.json')):
         if os.path.exists(os.path.join(APP, cfgf)):
             sh(['systemctl', '--user', 'restart', unit], 15)
     time.sleep(2)
+    failed = []
     for u in ('doroga', 'doroga-awg', 'doroga-xhttp'):
-        st = sh(['systemctl', '--user', 'is-active', u + '.service'], 5)
-        print(f"  {u}: {st.stdout.strip()}")
+        st = sh(['systemctl', '--user', 'is-active', u + '.service'], 5).stdout.strip()
+        print(f"  {u}: {st}")
+        if st != 'active':
+            failed.append(u + '.service')
+    if failed:
+        print("restart FAILED for:", ', '.join(failed))
+        sys.exit(1)
     print("probe:", probe(8) or "FAILED")
 
 def cmd_zapret(args):

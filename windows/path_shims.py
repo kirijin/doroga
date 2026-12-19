@@ -17,7 +17,6 @@ translates the Linux command surface:
 Anything else passes through untouched.
 """
 import os
-import sys
 import subprocess
 
 WINDOWS = (os.name == 'nt')

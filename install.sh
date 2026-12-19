@@ -7,7 +7,7 @@ set -eu
 
 APP="$HOME/.doroga"
 REPO="${DOROGA_REPO:-https://github.com/kirijin/doroga}"
-TAG="${DOROGA_TAG:-v1.12.2}"  # pinned audited release; DOROGA_TAG overrides for testing
+TAG="${DOROGA_TAG:-v1.12.4}"  # pinned audited release; DOROGA_TAG overrides for testing
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
@@ -54,7 +54,7 @@ FETCH_BIN() {  # $1=name  $2=exec flag
         fi
         curl -fsSL "$BURL" -o "$APP/bin/$1.part" || { say "FAIL: cannot fetch $1 from $BURL"; rm -f "$APP/bin/$1.part"; return 1; }
         mv "$APP/bin/$1.part" "$APP/bin/$1"
-        chmod $2 "$APP/bin/$1"
+        chmod "$2" "$APP/bin/$1"
         say "  $1: $(wc -c < "$APP/bin/$1") bytes"
     fi
     return 0

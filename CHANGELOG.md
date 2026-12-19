@@ -1,5 +1,24 @@
 # doroga changelog
 
+## v1.12.4 — repeat-discover round A (2026-12-20)
+
+- B: `doroga install` enabled units + timers + STARTED the core
+  WITHOUT setting run_enabled — an armed-but-unmarked state where
+  the boot autostart bypassed the gate (a pre-cut install would
+  activate the staged core). Install is now THE CUT: it sets
+  run_enabled in the same breath as enable --now. The staged host
+  (installer-created units) stays inert until install.
+- B: `restart` reported statuses but exited 0 on a failed core —
+  now exits 1 with "restart FAILED for: ...". A failed restart is
+  a failed CLI.
+- B: tun off contained an unconditional service start whose comment
+  assumed the marker was gone — the stop -> tun off edge started
+  the core on a pre-cut host. Removed (the build gate decides).
+- pass: dead import in path_shims.py; unquoted $2 in install.sh.
+- The uninstall-CLI-keeping contract was RE-AFFIRMED (a proposed
+  "fix" was rejected by the existing pin — the suite catches me).
+- tests 99 -> 101 (install-cut marker pin, tun-off edge pin).
+
 ## v1.12.2 — immaculate-pass + pin ceremony (2026-12-20)
 
 - Release discipline enforced: install.sh + doroga-win.ps1 pins moved

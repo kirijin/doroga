@@ -1397,6 +1397,35 @@ class TestRunEnabledGate(unittest.TestCase):
         self.assertIn("'run_enabled'", un)
         self.assertIn("'tun_enabled'", un)
 
+    def test_tun_off_never_starts_without_marker(self):
+        """Regression pin, 2026-12-20: the stop -> tun off edge on a
+        pre-cut host must NOT start the core. tun off used to contain an
+        unconditional systemctl start; the build gate now decides (with
+        marker = socks-only starts; without = stays off)."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find("def cmd_tun")
+        tun = py[i:py.find('\ndef ', i + 10)]
+        off_end = tun.find("if arg == 'off'")
+        off_body = tun[off_end:off_end + 900]
+        self.assertNotIn("systemctl', '--user', 'start', 'doroga.service'", off_body,
+                         "tun off must not start the core directly")
+        self.assertIn("NO explicit start here", off_body)
+        # the marker still survives tun off (socks-only keeps service)
+        self.assertNotIn("remove(re_marker)", off_body[:300])
+
+    def test_install_cut_marker(self):
+        """Regression pin, 2026-12-20: install is the cut decision
+        point — it must set run_enabled, or the armed state (enabled
+        units + timers + boot autostart) disagrees with the gate's
+        marker (pre-cut installs would start the core behind the
+        gate's back)."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('def cmd_install')
+        inst = py[i:py.find('\ndef cmd_', i + 10)]
+        self.assertIn("run_enabled'), 'w').close()", inst,
+                      "install must set run_enabled (the cut decision)")
+        self.assertIn("enable', '--now'", inst)
+
     def test_installer_pins_audited_tag(self):
         """Fork A: installers must default to a PINNED audited release,
         never `latest` (the re-pointable surface)."""
