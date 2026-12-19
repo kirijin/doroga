@@ -16,7 +16,7 @@
 - Menu option 11 reworked: 1) import 4Diana subscription, 2) paste your
   link (manual, any provider), 3) list, 5) remove — every choice wired.
 - Tests 71 -> 73 (diana builtin import, menu-choices-all-wired,
-  no-trace guard now includes 'blanc' and both provider IPs).
+  no-trace guard extended to all known provider names and IPs).
 
 ## v1.8.33 — rollback layer (2026-12-19)
 
