@@ -1478,6 +1478,21 @@ class TestRunEnabledGate(unittest.TestCase):
         self.assertIn("re-run the installer", seg)
         self.assertIn("if os.path.exists(BIN + '.bak'):", seg)
 
+    def test_uninstall_kills_everything(self):
+        """Pin, 2026-12-20: uninstall must leave NO running core — the
+        stop pass races Restart=always; the cgroup kill + binary pkill
+        guarantee no orphan survives unit removal (observed live:
+        sing-box survived uninstall and re-adopted after re-stage)."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('def cmd_uninstall')
+        un = py[i:py.find('\ndef cmd_', i + 10)]
+        self.assertIn("kill', '--kill-whom=all'", un)
+        self.assertIn("pkill', '-f'", un)
+        self.assertIn("run_enabled', 'tun_enabled'", un)
+        # the marker clears BEFORE the stop pass (in-flight build gate)
+        self.assertLess(un.find("run_enabled', 'tun_enabled'"),
+                        un.find("systemctl', '--user', 'stop'"))
+
     def test_installer_pins_audited_tag(self):
         """Fork A: installers must default to a PINNED audited release,
         never `latest` (the re-pointable surface)."""

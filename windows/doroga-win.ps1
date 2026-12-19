@@ -13,7 +13,7 @@ param([switch]$DryRun, [switch]$Force)
 $ErrorActionPreference = 'Continue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.12.6' }
+$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.12.7' }
 $Repo  = 'kirijin/doroga'
 $Root  = Join-Path $env:USERPROFILE '.doroga'
 $Bin   = Join-Path $Root 'bin'

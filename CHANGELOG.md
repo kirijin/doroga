@@ -1,5 +1,24 @@
 # doroga changelog
 
+## v1.12.7 — repeat-discover round D: the uninstall resurrection race (2026-12-20)
+
+- B: LIVE-FOUND — after uninstall, doroga.service stayed ACTIVE with
+  ports bound. Root cause chain: install sets run_enabled; a
+  timer-fired build passed the gate and started the core; the
+  stop pass raced Restart=always; and the final stop came AFTER
+  unit removal + daemon-reload, so it no-oped on the unloaded
+  unit — the core survived as an orphan and re-adopted when the
+  units were re-staged. FIXED, three layers:
+  1) run_enabled/tun_enabled cleared BEFORE the stop pass (an
+     in-flight build can never pass the gate mid-teardown)
+  2) an explicit `systemctl kill --kill-whom=all` on the core unit
+  3) a final uid-scoped pkill of the core binary — no orphan can
+     survive unit removal
+  VERIFIED live: install -> uninstall leaves core inactive, 0
+  ports bound, 0 sing-box processes, 0 unit files.
+- tests 104 -> 105 (uninstall-kills-everything pin incl. the
+  marker-before-stop ordering).
+
 ## v1.12.6 — repeat-discover round C (2026-12-20)
 
 - C: apply_pending's rollback had no else — a missing `.bak` (first

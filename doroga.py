@@ -1381,20 +1381,35 @@ def cmd_install():
 def cmd_uninstall(purge=False):
     engine_units = ('doroga-awg.service', 'doroga-xhttp.service')
     all_units = ('doroga.service', 'doroga-watchdog.timer', 'doroga-build.timer', 'doroga-update.timer') + engine_units
+    # lifecycle state must not survive an uninstall: clear the marker
+    # BEFORE stopping so an in-flight timer-fired `build` can never
+    # pass the run_enabled gate and restart the core mid-teardown
+    # (observed live 2026-12-20: a build fired by the hourly timer
+    # resurrected doroga after the stop pass).
+    for _f in ('run_enabled', 'tun_enabled'):
+        _p = os.path.join(APP, _f)
+        if os.path.exists(_p):
+            os.remove(_p)
     subprocess.run(['systemctl', '--user', 'stop', *all_units])
+    # kill the cgroup processes explicitly — `stop` can race an
+    # in-flight start (Restart=always) and leave the core running
+    # (observed live 2026-12-20: sing-box survived uninstall, ports
+    # still bound, and re-adopted after re-stage)
+    subprocess.run(['systemctl', '--user', 'kill', '--kill-whom=all', 'doroga.service'])
     subprocess.run(['systemctl', '--user', 'disable', *all_units])
     for name in set(units()) | set(engine_units):
         p = os.path.join(UNIT_DIR, name)
         if os.path.exists(p):
             os.remove(p)
     subprocess.run(['systemctl', '--user', 'daemon-reload'])
-    # lifecycle state must not survive an uninstall: a leftover
-    # run_enabled marker would auto-start the core on a future
-    # reinstall's first build (unexpected activation on a fresh box)
-    for _f in ('run_enabled', 'tun_enabled'):
-        _p = os.path.join(APP, _f)
-        if os.path.exists(_p):
-            os.remove(_p)
+    # final sweep: catch a build/watchdog service that was already
+    # in flight when the stop pass ran and started the core after it
+    subprocess.run(['systemctl', '--user', 'stop', 'doroga.service', 'doroga-build.service',
+                     'doroga-watchdog.service', 'doroga-update.service'])
+    subprocess.run(['systemctl', '--user', 'reset-failed', 'doroga.service', 'doroga-build.service',
+                     'doroga-watchdog.service', 'doroga-update.service'])
+    # belt-and-braces: no orphan core may survive unit removal
+    subprocess.run(['pkill', '-f', os.path.join(APP, 'bin', 'sing-box run')])
     print("uninstalled: units removed, timers stopped, lifecycle flags cleared")
     if purge:
         if not os.path.exists(APP):
