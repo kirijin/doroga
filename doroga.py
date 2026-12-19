@@ -1981,7 +1981,7 @@ def main():
 # tunnel-side code (cores, configs, imports, routing logic) is identical.
 try:
     from windows import path_shims as _ps
-    _ps.install()
+    _ps.install(sys.modules[__name__])
 except ImportError:
     pass  # linux: no shim needed
 

@@ -356,6 +356,31 @@ root teardown (one sudo call), then app dir + CLI, then — only after
 everything succeeded — the tarball itself. If the purge fails midway,
 the tarball survives at `~/doroga-config-backup-<uid>.tar.gz`.
 
+## Windows
+
+Native Windows installer (PowerShell 5.1+, no admin required for the
+core; one UAC prompt only for the optional zapret WinDivert driver):
+
+```console
+powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online/win | iex"
+```
+
+What it delivers: fork sing-box.exe (AWG-capable) + xray.exe, the full
+universal-import and tier surface, scheduled tasks instead of systemd
+units, and Flowseal's Windows zapret (winws2.exe + WinDivert) for the
+DPI layer — desyncing ONLY the AWG udp lane, never the REALITY ports.
+Linux doroga keeps bol-van's Linux zapret unchanged.
+
+What it does NOT: the Linux-only layers (nfqws/NFQUEUE, reality-direct
+nft marks, TUN auto-route) map differently on Windows. Not applicable
+components are no-ops with explicit messages. The AWG live handshake
+was verified on a Windows VM up to the egress path (the VM's upstream
+network swallows AWG UDP for ANY guest — Linux control identical); the
+final handshake proof belongs to a machine on a normal network.
+
+Uninstall: `powershell -File %USERPROFILE%\.doroga\windows\doroga-win-uninstall.ps1`
+(`--purge` removes the config backup too — leave-no-traces).
+
 ## Testing
 
 The regression suite is self-contained (no network, no root):

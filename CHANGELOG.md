@@ -1,5 +1,13 @@
 # doroga changelog
 
+## v1.9.1 — Windows build fix: .exe core paths (VM battery find) (2026-12-19)
+
+- the VM battery's stage-7 failure: doroga.py looked for bin/sing-box
+  while the Windows core is bin/sing-box.exe. path_shims.install() now
+  rewrites BIN/STAGED_BIN/XRAY_BIN with the .exe names on Windows.
+- pin test added (TestWindowsShim.test_shim_fixes_exe_paths).
+- tests 90 -> 91.
+
 ## v1.9.0 — Windows installer (Path A native; Flowseal zapret) (2026-12-19)
 
 - windows/doroga-win.ps1: native Windows installer (PS 5.1). Reality-

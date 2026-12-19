@@ -1256,6 +1256,23 @@ class TestWindowsShim(unittest.TestCase):
         ps._win_run(['systemctl', '--user', 'stop', 'doroga-awg.service'])
         self.assertEqual(calls[-1], ['/end', '/tn', 'doroga-awg'])
 
+    def test_shim_fixes_exe_paths(self):
+        """v1.9.1: on Windows the cores carry .exe — install() must
+        rewrite BIN/STAGED_BIN in the importing module (found by the
+        VM battery: build died looking for bin/sing-box)."""
+        ps = self._shim()
+        import types as _t
+        fake = _t.SimpleNamespace(
+            APP='C:\\Users\\u\\.doroga',
+            BIN='C:\\Users\\u\\.doroga\\bin\\sing-box',
+            STAGED_BIN='C:\\Users\\u\\.doroga\\bin\\sing-box.staged',
+            XRAY_BIN='C:\\Users\\u\\.doroga\\bin\\xray')
+        ps.WINDOWS = True
+        ps.install(fake)
+        self.assertTrue(fake.BIN.endswith('sing-box.exe'), fake.BIN)
+        self.assertTrue(fake.STAGED_BIN.endswith('sing-box.staged.exe'), fake.STAGED_BIN)
+        self.assertTrue(fake.XRAY_BIN.endswith('xray.exe'), fake.XRAY_BIN)
+
     def test_shim_root_tools_noop(self):
         ps = self._shim()
         r = ps._win_run(['nft', 'list', 'table', 'ip', 'x'])

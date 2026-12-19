@@ -95,12 +95,24 @@ def _win_run(args, *a, **k):
     return _ORIG_RUN(args, *a, **k)
 
 
-def install():
+def install(doroga_module=None):
     if not WINDOWS:
         return
     # build a shim that keeps the same signature; doroga's sh() already
     # calls subprocess.run, so wrapping subprocess.run covers both paths
     subprocess.run = _win_run
+    if doroga_module is not None:
+        # Windows cores carry .exe — fix the binary constants in the
+        # importing module (found by the v1.9.0 VM battery: build died
+        # looking for bin/sing-box while the file is bin/sing-box.exe)
+        if hasattr(doroga_module, 'BIN'):
+            doroga_module.BIN = os.path.join(doroga_module.APP, 'bin', 'sing-box.exe')
+        if hasattr(doroga_module, 'STAGED_BIN'):
+            doroga_module.STAGED_BIN = os.path.join(doroga_module.APP, 'bin', 'sing-box.staged.exe')
+        if hasattr(doroga_module, 'XRAY_BIN'):
+            doroga_module.XRAY_BIN = os.path.join(doroga_module.APP, 'bin', 'xray.exe')
+        if hasattr(doroga_module, 'CLI_LINK'):
+            doroga_module.CLI_LINK = os.path.join(os.path.expanduser('~'), '.local', 'bin', 'doroga')
 
 
 def _win_sh(args, timeout=60):
