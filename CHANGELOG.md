@@ -1,5 +1,14 @@
 # doroga changelog
 
+## v1.9.2 — rule-set format explicit (go1.27 core schema) (2026-12-19)
+
+- The Windows fork build (go1.27.5 toolchain) rejects implicit .srs
+  format sniffing: route rule_sets now carry "format": "binary"
+  explicitly. The go1.26 Linux core accepts the explicit key too —
+  one config shape for both. Found via the VM battery (stage 7:
+  missing format / unknown rule-set format probes), verified RC=0
+  on the Windows core with "binary".
+
 ## v1.9.1 — Windows build fix: .exe core paths (VM battery find) (2026-12-19)
 
 - the VM battery's stage-7 failure: doroga.py looked for bin/sing-box

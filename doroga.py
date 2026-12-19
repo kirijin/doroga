@@ -929,6 +929,7 @@ def cmd_build(force=False):
         fp = os.path.join(rdir, fname + '.srs')
         if not os.path.exists(fp) and fname in REMOTE_RULE_SETS:
             try:
+                print("fetching rule-set:", fname)
                 data = urllib.request.urlopen(urllib.request.Request(REMOTE_RULE_SETS[fname], headers=UA), timeout=90).read(10 * 1024 * 1024)  # 10MB cap
                 _tmp = f"{fp}.{os.getpid()}.tmp"
                 with open(_tmp, 'wb') as f:
@@ -940,7 +941,9 @@ def cmd_build(force=False):
                 continue
         if not os.path.exists(fp):
             continue
-        rule_set_defs.append({"type": "local", "tag": tag, "path": fp})
+        rule_set_defs.append({"type": "local", "tag": tag, "path": fp,
+                             "format": "binary"})  # explicit: the go1.27-era
+                             # sing-box rejects implicit .srs format sniffing
         rs_route_rules.append({"rule_set": [tag], "outbound": action})
         if action == 'direct' and 'geoip' not in tag:
             rs_dns_rules.append({"rule_set": [tag], "server": "direct-dns"})
