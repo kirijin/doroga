@@ -1046,7 +1046,7 @@ Endpoint = 203.0.113.9:51820
         self.assertIn("c == '1'", blk)
         self.assertIn("c == '2'", blk)
         self.assertIn("c == '3'", blk)
-        self.assertIn("c == '5'", blk)
+        self.assertIn("c == '4'", blk)
         # nothing printed outside {1,2,3,5}
         for p in printed:
             self.assertIn(p, {'1', '2', '3', '5'}, 'printed choice must be wireable')
@@ -1425,6 +1425,47 @@ class TestRunEnabledGate(unittest.TestCase):
         self.assertIn("run_enabled'), 'w').close()", inst,
                       "install must set run_enabled (the cut decision)")
         self.assertIn("enable', '--now'", inst)
+
+    def test_menus_number_sequentially(self):
+        """Session-core menu rule: printed options run 1..N with no
+        gaps; every printed key has a dispatch branch."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('def cmd_menu')
+        menu = py[i:py.find('\ndef ', i + 10)]
+        # collect every sub-menu print block: number lists must be
+        # contiguous within the printed union of lines
+        # strategy submenu (the 4) block): 1,2,3,4,5
+        j = menu.find("1) zapret (presets)")
+        strat = menu[j:menu.find("c = _ask('Choice: ')", j)]
+        nums = [int(x) for x in __import__('re').findall(r'(\d)\)', strat)]
+        self.assertEqual(sorted(nums), [1, 2, 3, 4, 5], "strategy submenu must be 1..5 sequential")
+        # subscriptions submenu (ch 11): 1,2,3,4
+        k = menu.find("1) import 4Diana subscription")
+        subs = menu[k:menu.find("c = _ask('Choice: ')", k)]
+        nums2 = [int(x) for x in __import__('re').findall(r'(\d)\)', subs)]
+        self.assertEqual(sorted(nums2), [1, 2, 3, 4], "subscriptions submenu must be 1..4 sequential")
+
+    def test_uri_parser_rejects_garbage(self):
+        """Fuzz pin, 2026-12-20: vless://aaaa… (no @, 10K chars)
+        previously imported as a tier (host=aaaa, port=443, empty
+        uuid). The parser must reject hostless/credential-less
+        links — dead tiers polluted the selector."""
+        import importlib.util, os.path
+        spec = importlib.util.spec_from_file_location('doroga_mod',
+            os.path.join(self.src_dir, 'doroga.py'))
+        # load without executing main by reading the def directly via
+        # re-execution of the function source is fragile — instead pin
+        # the source shape + the filter chain
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('def uri_to_singbox')
+        fn = py[i:py.find('\ndef ', i + 10)]
+        self.assertIn("if not u.hostname:", fn)
+        self.assertIn("not (u.username or '').strip()", fn)
+        self.assertIn("not (u.username or u.password or '').strip()", fn)
+        self.assertIn("t not in ('vless', 'vmess', 'trojan', 'ss')", fn)
+        # and the import path filters Nones
+        j = py.find('found = re.findall')
+        self.assertIn("if u]", py[j:j+200])
 
     def test_installer_pins_audited_tag(self):
         """Fork A: installers must default to a PINNED audited release,

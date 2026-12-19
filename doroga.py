@@ -539,6 +539,19 @@ def uri_to_singbox(uri, prefix):
     try:
         u = urlparse(uri)
         t = u.scheme
+        # STRICT VALIDATION (fuzz find 2026-12-20): a garbage or
+        # truncated link must NEVER become a tier. Require a real host
+        # and the protocol's credential — vless://aaaa… (no @) yields
+        # hostname+empty uuid and silently defaulted port 443; the
+        # imported dead tier polluted the selector.
+        if not u.hostname:
+            return None
+        if t in ('vless', 'vmess', 'trojan') and not (u.username or '').strip():
+            return None
+        if t == 'ss' and not (u.username or u.password or '').strip():
+            return None
+        if t not in ('vless', 'vmess', 'trojan', 'ss'):
+            return None
         raw_name = unquote(u.fragment or 'x')
         name = prefix + '-' + re.sub(r'[^\w-]', '', raw_name)[:22]
         port = u.port or 443
@@ -1970,13 +1983,13 @@ def cmd_menu():
             elif c == '3': cmd_restart()
         elif ch == '4':
             print("\n 1) zapret (presets)   3) awg (junk/padding)")
-            print(" 2) reality (per-link) 4) zapret: probe|install|on|off  6) awg on|off       q) back")
+            print(" 2) reality (per-link) 4) zapret: probe|install|on|off  5) awg on|off       q) back")
             c = _ask('Choice: ').strip()
             if c == '4':
                 act = _ask('zapret action (probe/install/on/off): ').strip()
                 if act == 'probe': cmd_strategy(['zapret', 'probe'])
                 elif act in ('install', 'on', 'off'): cmd_zapret([act])
-            elif c == '6':
+            elif c == '5':
                 act = _ask('awg action (install/on/off): ').strip()
                 if act in ('install', 'on', 'off'): cmd_awg([act])
             elif c in ('1', '2', '3'):
@@ -2006,7 +2019,7 @@ def cmd_menu():
                              '--no-pager', '-n', '40'])
             _ask('\nenter to continue... ')
         elif ch == '11':
-            print(" 1) import 4Diana subscription  3) list    5) remove")
+            print(" 1) import 4Diana subscription  3) list    4) remove")
             print(" 2) paste your link (tier name prompted, empty = auto)")
             c = _ask('Choice: ').strip()
             if c == '1':
@@ -2016,7 +2029,7 @@ def cmd_menu():
                 name = _ask('tier name (auto-<name>, empty = auto): ').strip()
                 if url: cmd_sub(['add', url, name])
             elif c == '3': cmd_sub(['list'])
-            elif c == '5':
+            elif c == '4':
                 name = _ask('tier name to remove: ').strip()
                 if name: cmd_sub(['remove', name])
             _ask('\nenter to continue... ')

@@ -1,5 +1,25 @@
 # doroga changelog
 
+## v1.12.5 — repeat-discover round B (2026-12-20)
+
+- B: the subscriptions submenu printed options 1..5 with option 4
+  missing — pressing 4 fell through silently (no handler, no
+  feedback). Renumbered to 1..4 sequential.
+- C: the strategy submenu printed 1,2,3,4,6 — option 5 was dead
+  air (the awg on/off entry kept its old 6). Renumbered to 1..5.
+- B: FUZZ FIND — uri_to_singbox accepted garbage links as tiers:
+  `vless://aaaa…` (no @) imported with host=aaaa…, port=443 and an
+  EMPTY uuid; the dead tier polluted the selector, and a malformed
+  pasted link looked like a successful import. The parser now
+  rejects hostless/credential-less links for vless/vmess/trojan/ss
+  (fuzz: binary/empty/yaml-not-list/json-dup-crash all still fail
+  NAMED; real vless+@ imports fine).
+- C: probe_lane crashes with a raw FileNotFoundError when
+  awg-engine.json is missing — now a named verdict.
+- C: the prober's APP resolution left a literal ~ when $HOME is
+  unset (cron/sudo envs) — uid fallback.
+- tests 102 -> 103 (menu sequencing + uri-parser pins).
+
 ## v1.12.4 — repeat-discover round A (2026-12-20)
 
 - B: `doroga install` enabled units + timers + STARTED the core

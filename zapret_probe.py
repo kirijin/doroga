@@ -38,7 +38,16 @@ import sys
 import time
 
 # ---- platform-agnostic state (mirrors doroga.py, patched by the CLI) ----
-APP = os.path.expanduser('~/.doroga')
+_HOME = os.path.expanduser('~')
+if _HOME == '~' or not os.path.isdir(_HOME):
+    # $HOME unset/empty (cron, sudo env, sandboxed kernels): expanduser
+    # silently returns the literal tilde — resolve from the uid instead
+    try:
+        import pwd
+        _HOME = pwd.getpwuid(os.getuid()).pw_dir
+    except Exception:
+        pass
+APP = os.path.join(_HOME, '.doroga')
 CONF = os.path.join(APP, 'config.json')
 ENG_CFG = os.path.join(APP, 'awg-engine.json')
 BIN = os.path.join(APP, 'bin', 'sing-box')
@@ -81,11 +90,17 @@ def probe_lane(port=TEST_PORT, handshake_s=12, exit_s=8):
     """Run the real AWG engine on a test port and e2e-probe the exit.
     Returns (ok, exit_ip, latency_s) — exit_ip == VPS_IP means the
     lane E2E works under the current desync conditions.
-
-    The fork's engine cannot resolve DNS (its internal resolver is
-    broken — the same defect the Linux core routes around with
-    IP-only destinations) — so the probe resolves LOCALLY and hands
-    the engine an IP via --resolve + --socks5."""
+    """
+    if not os.path.exists(ENG_CFG):
+        _log(f"probe: engine config missing ({ENG_CFG}) - build/install first")
+        return False, '', None
+    if not os.path.exists(BIN):
+        _log(f"probe: core binary missing ({BIN}) - reinstall first")
+        return False, '', None
+    # The fork's engine cannot resolve DNS (its internal resolver is
+    # broken — the same defect the Linux core routes around with
+    # IP-only destinations) — so the probe resolves LOCALLY and hands
+    # the engine an IP via --resolve + --socks5.
     tmp = os.path.join(APP, f'probe-engine-{port}.json')
     with open(tmp, 'w') as f:
         json.dump(_engine_cfg(port), f)
