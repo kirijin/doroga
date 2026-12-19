@@ -815,6 +815,20 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertIn("ep.get('type') == 'awg'", py)
         self.assertIn("('jc', 'jmin', 'jmax')", py)
         self.assertIn("setkey('s1'", py)
+    def test_tun_address_is_allocated_not_literal(self):
+        """v1.8.31: the TUN inbound address must be allocated at build
+        time (host-derived or uid-derived private range) — v1.8.30
+        shipped a literal placeholder that broke every `tun on` (VM cut
+        rehearsal). No bracket-shaped literals may survive in the tun
+        block."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertIn("tun_addr = None", py)
+        self.assertIn("os.getuid() % 200", py)
+        i = py.find("tun_flag = os.path.join(APP, 'tun_enabled')")
+        tun_blk = py[i:i+1200]
+        self.assertNotIn('[IP', tun_blk)
+        self.assertNotIn('[TOKEN', tun_blk)
+
     def test_menu_no_dead_strategy_entries(self):
         """The strategy menu must not advertise removed per-provider
         commands (reality sni/fp writes, mux on/off)."""

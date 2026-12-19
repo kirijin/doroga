@@ -173,6 +173,15 @@ def apply_pending():
         print(f"deferred change applied ({reason}); doroga restarted")
 
 def sh(args, timeout=60):
+    # getcap lives in /usr/sbin on Debian/Ubuntu — a non-root user PATH
+    # omits it; resolve by absolute path so TUN/caps checks never die
+    # with FileNotFoundError (found by the VM cut rehearsal).
+    if args and args[0] == 'getcap':
+        import shutil
+        for cand in ('/usr/sbin/getcap', '/sbin/getcap'):
+            if os.path.exists(cand):
+                args = [cand] + list(args[1:])
+                break
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 def notify(msg):
@@ -783,8 +792,22 @@ def cmd_build(force=False):
             print("WARN: tun_enabled but caps missing on the core - TUN skipped")
     inbounds = [{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": _lp["mixed"]}]
     if tun_on and caps_ok:
+        # the TUN route subnet — allocate from a private range at BUILD
+        # time (a literal placeholder here shipped in v1.8.30 and broke
+        # every `tun on`; found by the VM cut rehearsal). Derive from
+        # the host's own 10.x identity to dodge LAN collisions.
+        tun_addr = None
+        try:
+            _raw = subprocess.run(['ip', '-4', 'addr', 'show'], capture_output=True, text=True, timeout=10).stdout
+            for _m in re.finditer(r'inet (10\.\d+\.\d+)\.\d+', _raw):
+                tun_addr = _m.group(1) + '.1/30'
+                break
+        except Exception:
+            pass
+        if tun_addr is None:
+            tun_addr = '172.' + str(19 + (os.getuid() % 200)) + '.0.1/30'  # uid-derived private range
         inbounds.insert(0, {"type": "tun", "tag": "tun-in", "interface_name": "doroga0",
-                             "inet4_address": ["[IP]/30"], "inet6_address": ["fdfe:dcba:9876::1/126"],
+                             "address": [tun_addr, "fdfe:dcba:9876::1/126"],
                              "auto_route": True, "strict_route": False, "stack": "mixed",
                              "route_exclude_address": [f"{VPS_IP}/32"]})
     # ---------- media giants: dead-blocked from RU direct — always the tunnel + the unpoisoned DoH ----------
@@ -862,7 +885,14 @@ def cmd_build(force=False):
         _atomic_write(LAST_HASH, h)
         if os.path.exists(PENDING):
             os.remove(PENDING)
-        subprocess.run(['systemctl', '--user', 'try-restart', 'doroga.service'])
+        # restart or START: try-restart no-ops when the unit is inactive
+        # (tun on/off depend on the rebuilt config being live NOW — a
+        # stopped service would make the tun check falsely fail)
+        if subprocess.run(['systemctl', '--user', 'is-active', 'doroga.service'],
+                          capture_output=True, text=True).stdout.strip() == 'active':
+            subprocess.run(['systemctl', '--user', 'restart', 'doroga.service'])
+        else:
+            subprocess.run(['systemctl', '--user', 'start', 'doroga.service'])
         print("tunnel dead: config applied immediately")
 
 # ---------------- watchdog ----------------
@@ -1202,9 +1232,16 @@ def cmd_tun(arg):
     open(flag, 'w').write('1')
     print("tun enabled flag set; rebuilding (this restarts the tunnel ~3s)")
     cmd_build(force=True)
-    time.sleep(5)
-    iface = sh(['ip', '-br', 'addr', 'show', 'doroga0'], 10)
-    if not iface.stdout.strip():
+    # the core takes variable time to bring the tun up under systemd
+    # restart latency — poll up to 20s instead of a single 5s sample
+    # (the 5s race caused a false rollback on the VM cut rehearsal)
+    iface = None
+    for _i in range(10):
+        time.sleep(2)
+        iface = sh(['ip', '-br', 'addr', 'show', 'doroga0'], 10)
+        if iface.stdout.strip():
+            break
+    if not iface or not iface.stdout.strip():
         print("FAIL: doroga0 did not come up — auto-rolling back")
         os.remove(flag); cmd_build(force=True)
         print("rolled back to socks-only. journal: journalctl --user -u doroga -n 20")
