@@ -1,5 +1,11 @@
 # doroga changelog
 
+## v1.8.36 — 4Diana credit (2026-12-19)
+
+- README: visible credit for the bundled 4Diana feed in the Import
+  section (it was already listed in the collapsible Credits & lineage
+  Data block; now the bundled default is credited in the main body).
+
 ## v1.8.35 — universal manual import (two import options only) (2026-12-19)
 
 - `doroga sub add` now accepts ANY of: http(s) subscription URL, local

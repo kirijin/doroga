@@ -195,6 +195,7 @@ surface); a real path you type is trusted.
 **2. 4Diana — built-in.** The 4Diana public feed ships as the bundled
 default (the `auto-diana` tier is always built);
 `doroga sub diana` registers it explicitly in the custom registry.
+*Free nodes credit: [EEvanescence/4Diana](https://github.com/EEvanescence/4Diana).*
 
 Both options are menu-fronted: menu 11 = 1) import 4Diana subscription,
 2) manual import.
