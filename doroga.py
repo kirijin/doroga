@@ -1720,9 +1720,13 @@ def cmd_restart():
 
 def cmd_zapret(args):
     """zapret lifecycle (strictly manual; root-setup.sh --zapret installs it).
-    doroga zapret status|install|on|off"""
+    doroga zapret status|probe|install|on|off  (probe = strategy auto-detect)"""
     act = args[0] if args else 'status'
     root_setup = os.path.join(APP, 'root-setup.sh')
+    if act == 'probe':
+        cmd_strategy(['zapret', 'probe'] +
+                     (['--apply'] if '--apply' in args else []))
+        return
     if act == 'status':
         st = sh(['systemctl', 'is-active', 'zapret'], 5).stdout.strip()
         print("zapret:", st or 'inactive')

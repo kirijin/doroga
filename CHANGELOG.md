@@ -1,5 +1,11 @@
 # doroga changelog
 
+## v1.10.1 — `doroga zapret probe` alias (2026-12-19)
+
+- cmd_zapret gains the probe action (forwards to the strategy
+  auto-detector with --apply passthrough): `doroga zapret probe`
+  is the natural entry (no need to know the strategy subcommand).
+
 ## v1.10.0 — zapret strategy auto-detector & prober (both platforms) (2026-12-19)
 
 - zapret_probe.py: three-phase detector — (0) bare-lane e2e probe via
