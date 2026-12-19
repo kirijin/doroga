@@ -1,5 +1,17 @@
 # doroga changelog
 
+## v1.8.30 — VPS-scope reality-direct derivation (2026-12-19)
+
+- Live transition test: config-derived marks were being applied to
+  EVERY reality outbound, breaking public-feed nodes (diana) whose
+  working path is the tunnel. Now scoped to the install VPS only;
+  third-party providers enter via the override file.
+- Full-stack transition matrix verified live (doroga only, real
+  traffic): doroga-awg 204, doroga-xhttp 204, doroga-sb 204,
+  auto-diana 204.
+- v1.8.29 was folded: inline sub links (vless:// etc) pass the
+  fetch gate as bodies (they are subscriptions, not fetchable URLs).
+
 ## v1.8.28 — diana tier: obscure decoy SNIs first (2026-12-18)
 
 - Second-provider live test (4Diana feed) found: REALITY nodes with
