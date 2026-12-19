@@ -1,6 +1,6 @@
 #!/bin/bash
 # doroga root-setup — ONE sudo prompt for all root matters
-# Run: sudo bash ~/.doroga/root-setup.sh                (core: TUN caps + REALITY bypass)
+# Run: sudo bash ~/.doroga/root-setup.sh                (core: TUN caps + REALITY direct)
 #      sudo bash ~/.doroga/root-setup.sh --zapret       (core + zapret, strictly manual)
 set -euo pipefail
 
@@ -147,7 +147,7 @@ fi
 
 if [ "$WANT_ZAPRET" = "0" ]; then
     echo ""
-    echo "=== core done: TUN caps + REALITY bypass ==="
+    echo "=== core done: TUN caps + REALITY direct ==="
     echo "zapret NOT installed (strictly manual). To enable DPI desync:"
     echo "  sudo bash $APP/root-setup.sh --zapret"
     echo "note: with zapret off, doroga relies on transport obfuscation alone."

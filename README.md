@@ -61,8 +61,11 @@ doroga install             # enable units + timers (watchdog/build/update)
 doroga update                # rule-sets; auto-updates the core when possible
 doroga start | stop | restart
 doroga tun on | off | status
-doroga strategy <proto> <param>   # zapret presets, reality sni/fp, awg junk/padding,
-                                   # port map, mux on/off — same options as the menu
+doroga strategy <proto> <param>   # zapret presets, awg junk/padding,
+                                   # port map — per-link REALITY tuning lives
+                                   # in subscription links (per-node since
+                                   # v1.8.20), not in a global strategy
+doroga reality-direct status|refresh|install|remove
 doroga sub add <url> [name]  # auto-detect format, convert, import
 doroga zapret status|install|on|off
 doroga awg status|install|on|off
@@ -214,23 +217,40 @@ packets poison the DPI's inspection, `disorder2` defeats reassembly,
 ## REALITY direct (installed by default)
 
 `root-setup.sh` (the one-sudo-prompt step, no flags) always installs
-`doroga-reality-direct.service` — a root nft unit marking the VPS REALITY
-ports with fwmark `0x2024` at priority mangle-1, i.e. **direct**, before
-any tunnel's prematch chain can capture the traffic.
+`doroga-reality-direct.service` — a root nft unit marking REALITY flows
+with fwmark `0x2024` at priority mangle-1, i.e. **direct**, before any
+tunnel's prematch chain can capture the traffic.
 
 Why: a TUN whose own endpoint is the VPS (Throne, doroga's AWG engine)
 would otherwise capture unmarked REALITY flows into a hairpin that can
-never complete the handshake. The unit is fully provider-agnostic — the
-VPS IP comes from `hosts.json` and the REALITY ports are derived from the
-built config (any reality outbound `server_port`, with the standard
-8443/8444 as the unbuilt fallback). No provider-specific data ships in
-the product; any VPS any provider gets the same protection.
+never complete the handshake.
+
+What gets marked (three sources, never optional-first):
+
+1. **The install VPS baseline** — hosts.json IP on 8443 (XHTTP) and
+   8444 (TCP) is ALWAYS marked. This pair can never be dropped by
+   adding other providers.
+2. **VPS-scoped config derivation** — reality outbounds inside the
+   built config (config.json / xray-engine.json) are marked only when
+   their server IS the install VPS (covers non-standard VPS ports).
+3. **The override file `~/.doroga/doroga-reality-ports`** — one line
+   per target: a bare `PORT` (assumed the install VPS) or an
+   `IP,PORT` pair. This is how ANY third-party REALITY provider gets
+   marked direct (verified with BlancVPN and AEZA, 3/3 live). Public
+   feed nodes (auto-diana) deliberately ride the tunnel — marking
+   them direct broke their working path (504s vs 384 ms tunnel).
 
 ```console
 doroga reality-direct status     # unit state + live rule count
+doroga reality-direct refresh    # re-derive rules NOW (no reboot)
 doroga reality-direct install    # (re)run root-setup.sh
 doroga reality-direct remove     # sudo systemctl disable --now the unit
 ```
+
+> [!IMPORTANT]
+> The `zapret` desync must NEVER be applied to the REALITY ports — it
+> corrupts raw ClientHellos (see the zapret section). REALITY survives
+> by going direct, not by desync.
 
 ## Architecture
 
@@ -266,7 +286,8 @@ zapret (nfqws, optional) sits at the packet layer for all of the above
 - **IPv6 stays on.** Russian DPI enforces weaker on v6. That is an escape
   hatch, not a leak to plug.
 - **Multiplexing is off.** It starves rate-based triggers but its traffic
-  pattern is itself fingerprintable. Available via `strategy mux on`.
+  pattern is itself fingerprintable. Not exposed as a global toggle:
+  multiplexing now travels per-node inside imported subscription links.
 - **Fragmentation lives in zapret**, not the cores. One layer does packet
   surgery for the whole machine.
 
@@ -277,6 +298,18 @@ python3. The core binary: sing-box (amnezia-box fork, AWG-capable), built from
 source in a container: no host build toolchain needed. The xray engine
 ships as a release asset. Runs on any Linux where you have a user account;
 the only root matter in the default path is one sudo prompt for TUN caps.
+
+## Testing
+
+The regression suite is self-contained (no network, no root):
+
+```console
+python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
+```
+
+70 tests cover the URI/converter pipeline, tier building, atomic writes,
+the reality-direct derivation (VPS baseline + override semantics), the
+fork-core wiring, and every release-regression pin.
 
 ## Troubleshooting
 

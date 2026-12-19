@@ -1,5 +1,23 @@
 # doroga changelog
 
+## v1.8.32 — pearl polish (2026-12-19)
+
+Documentation and wording aligned with the v1.8.31 reality:
+- README REALITY-direct section rewritten: the three mark sources
+  (always-on VPS baseline, VPS-scoped config derivation, third-party
+  via doroga-reality-ports override with live evidence), `refresh`
+  added to the lifecycle, zapret-never-desyncs-REALITY warning.
+- stale command-surface references removed (strategy mux on/off,
+  reality sni/fp, the v1.8.20-era wording); multiplexing note now
+  describes per-link reality.
+- reality-direct added to the command surface; Testing section added
+  (self-contained suite, 70 tests).
+- install.sh / root-setup.sh header and completion lines say
+  "REALITY direct" (the v1.8.20+ name), not "bypass".
+- doroga-reality-direct.service Description widened (marks any
+  override IP, not only VPS ports).
+- full menu/dispatch audit: 20 commands, all wired, none dead.
+
 ## v1.8.31 — VM cut-rehearsal fixes (2026-12-19)
 
 Dress-rehearsal of the Throne->doroga hand-cut on the VM found five

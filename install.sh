@@ -143,7 +143,7 @@ systemctl --user daemon-reload
 say ""
 say "== deployed =="
 say "next steps:"
-say "  1. sudo bash $APP/root-setup.sh              # one sudo prompt: TUN caps + REALITY bypass"
+say "  1. sudo bash $APP/root-setup.sh              # one sudo prompt: TUN caps + REALITY direct"
 say "  2. doroga build                              # build config from subs"
 say "  3. doroga install && doroga start            # enable timers (watchdog/build/update) + start"
 say "  4. doroga status                             # up and healthy"

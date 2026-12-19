@@ -1,5 +1,5 @@
 [Unit]
-Description=doroga: REALITY direct (VPS REALITY ports ride the main table)
+Description=doroga: REALITY direct (REALITY flows ride the main table)
 # Provider-agnostic REALITY transport fix: ANY VPN whose TUN stack captures
 # unmarked traffic (rule: not-marked -> into the tunnel) will hairpin REALITY
 # handshakes to a VPS that is itself the tunnel endpoint. This unit marks
