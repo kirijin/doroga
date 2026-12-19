@@ -1,5 +1,22 @@
 # doroga changelog
 
+## v1.11.1 — deep-audit fixes (2026-12-20)
+
+Deep 2e2 production audit (coda/BMad, six roles) findings shipped:
+- B: probe-engine configs (carry the AWG private key) are now chmod
+  0600 — the prober previously wrote them world-readable in a 0755
+  app dir; a killed probe left a key file exposed.
+- Q: README test count 79 -> 94.
+- Q: release tarballs must be built with git archive (make-release-
+  tarball.sh) — the v1.11.0 tarball shipped windows/__pycache__ from
+  a raw worktree tar; the live asset was rebuilt clean.
+Open decision forks (reported, not silently resolved):
+- the served installer defaults to releases/latest (DOROGA_TAG
+  overridable) vs the frs tag-pin discipline.
+- cmd_build auto-starts the core when the tunnel is dead — correct
+  post-cut, but any pre-cut build silently starts the staged core
+  (observed on the host during this audit; host restored).
+
 ## v1.11.0 — sudo operations at the bare minimum (2026-12-19)
 
 Prompt-count audit per command; everything batched to one-or-zero:

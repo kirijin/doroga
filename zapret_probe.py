@@ -89,6 +89,9 @@ def probe_lane(port=TEST_PORT, handshake_s=12, exit_s=8):
     tmp = os.path.join(APP, f'probe-engine-{port}.json')
     with open(tmp, 'w') as f:
         json.dump(_engine_cfg(port), f)
+    os.chmod(tmp, 0o600)  # the probe config embeds the AWG private key —
+    # default 0644 in a world-readable app dir would leak it (B-find,
+    # deep audit 2026-12-20: probe-engine-*.json was world-readable)
     # probe targets: hostname -> known-good IP (resolved locally).
     # Cloudflare-fronted IP-echo services reset mid-body over the
     # tunnel (MTU) — pick non-CF endpoints (ifconfig.co; measured live).
