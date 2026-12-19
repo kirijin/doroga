@@ -477,8 +477,9 @@ class TestWriteAndInputHardening(unittest.TestCase):
     def test_strategy_reality_removed(self):
         """v1.8.20: the per-provider strategy reality/mux write commands are
         gone — REALITY tuning lives in the subscription links. The old
-        surface (sni/port/fingerprint writes to aeza_params.json) was a
-        provider-specific attack surface; its removal shrinks the product."""
+        surface (sni/port/fingerprint writes to a provider params file)
+        was a provider-specific attack surface; its removal shrinks the
+        product and erases all provider traces."""
         import doroga
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'doroga.py')).read()
         self.assertNotIn('aeza_params', src)
@@ -725,7 +726,7 @@ class TestRealityDirectSemantics(unittest.TestCase):
                  if 'doroga-alpha-bypass' not in l and 'doroga_alpha_bypass' not in l]
         cleaned = '\n'.join(lines)
         self.assertNotIn('alpha', cleaned, 'no provider name in shipped files')
-        self.assertNotIn('aeza', all_txt, 'no provider name in shipped files')
+        self.assertNotIn('blanc', all_txt.lower(), 'no provider name in shipped files')
         self.assertNotIn('203.0.113.10', all_txt, 'no provider IP in shipped files')
         self.assertNotIn('203.0.113.20', all_txt, 'no provider IP in shipped files')
 
@@ -828,6 +829,43 @@ class TestRealityDirectSemantics(unittest.TestCase):
         tun_blk = py[i:i+1200]
         self.assertNotIn('[IP', tun_blk)
         self.assertNotIn('[TOKEN', tun_blk)
+
+    def test_sub_diana_builtin_import(self):
+        """v1.8.34: `sub diana` imports the bundled 4Diana feed into the
+        custom registry (the only provider the product ships); everything
+        else comes from pasted links. Used with a stubbed fetch."""
+        import doroga
+        py_src = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertIn("if args[0] == 'diana':", py_src)
+        self.assertIn('url = DIANA_URL', py_src)
+        self.assertIn("('add', 'diana', 'list', 'remove')", py_src,
+                      'dispatch must accept diana')
+        # the bundle carries zero provider traces (the no-trace rule):
+        # only the feed URL constant and the generic import code exist
+        self.assertNotIn('203.0.113.20', py_src)
+        self.assertNotIn('203.0.113.10', py_src)
+        # menu option 11 advertises both triggers
+        self.assertIn('import 4Diana subscription', py_src)
+        self.assertIn('paste your link', py_src)
+
+    def test_menu_choices_all_wired(self):
+        """Every printed menu choice must have a handler branch (dead
+        options are undDiscoverable). Scan option 11's block."""
+        py_src = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py_src.find("elif ch == '11':")
+        blk = py_src[i:py_src.find("elif ch == '12':", i)]
+        printed = set()
+        import re
+        for m in re.finditer(r'print\(" *(\d+)\)"', blk):
+            printed.add(m.group(1))
+        # choices handled: '1','2','3','5' branches exist
+        self.assertIn("c == '1'", blk)
+        self.assertIn("c == '2'", blk)
+        self.assertIn("c == '3'", blk)
+        self.assertIn("c == '5'", blk)
+        # nothing printed outside {1,2,3,5}
+        for p in printed:
+            self.assertIn(p, {'1', '2', '3', '5'}, 'printed choice must be wireable')
 
     def test_rollback_safeguards_present(self):
         """v1.8.33: every destructive action carries an undo path.

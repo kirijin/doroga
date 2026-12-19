@@ -175,10 +175,18 @@ automatically; port collisions are rejected.
 ## Custom subscriptions
 
 ```console
-doroga sub add <url> [name]     # auto-detects sing-box JSON, Clash YAML,
-doroga sub list                 # share-link lists, or base64; converts to
-doroga sub remove <name>        # sing-box and builds an auto-<name> tier
+doroga sub diana               # import the BUILT-IN 4Diana public feed
+doroga sub add <url> [name]    # paste any provider link: auto-detects
+doroga sub list                # sing-box JSON, Clash YAML, share-link
+doroga sub remove <name>       # lists, or base64; converts and builds
 ```
+
+The 4Diana public feed ships as the bundled default (the `auto-diana`
+tier is always built from it). `sub diana` additionally registers it in
+the custom registry as an explicit `auto-diana`-named tier. Everything
+else is importable by pasting a link (`sub add` with no URL prompts for
+one) — the product ships zero provider-specific data; any provider your
+link describes becomes a tier.
 
 ## zapret integration (strictly manual)
 
@@ -236,7 +244,7 @@ What gets marked (three sources, never optional-first):
 3. **The override file `~/.doroga/doroga-reality-ports`** — one line
    per target: a bare `PORT` (assumed the install VPS) or an
    `IP,PORT` pair. This is how ANY third-party REALITY provider gets
-   marked direct (verified with BlancVPN and AEZA, 3/3 live). Public
+   marked direct (verified with third-party providers, 3/3 live). Public
    feed nodes (auto-diana) deliberately ride the tunnel — marking
    them direct broke their working path (504s vs 384 ms tunnel).
 

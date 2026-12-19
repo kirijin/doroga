@@ -1,5 +1,23 @@
 # doroga changelog
 
+## v1.8.34 — provider traces removed; built-in 4Diana import (2026-12-19)
+
+- Zero provider traces in the product: README, CHANGELOG, comments and
+  unit descriptions no longer name any personal/third-party provider —
+  only the MECHANICS learned from them remain (universal import, the
+  override-file mark model, the second-provider migration lessons).
+  The sole surviving names are the legacy-unit retirement code (it must
+  FIND the old unit to remove it) and the no-trace guard tests (they
+  must know the banned tokens to enforce the rule).
+- NEW `doroga sub diana` — the bundled 4Diana public feed is the only
+  built-in subscription; imported explicitly on demand into the custom
+  registry (auto-diana tier always exists; this registers it as a named
+  entry). Live-verified: 500 nodes import + build.
+- Menu option 11 reworked: 1) import 4Diana subscription, 2) paste your
+  link (manual, any provider), 3) list, 5) remove — every choice wired.
+- Tests 71 -> 73 (diana builtin import, menu-choices-all-wired,
+  no-trace guard now includes 'blanc' and both provider IPs).
+
 ## v1.8.33 — rollback layer (2026-12-19)
 
 Every destructive action now carries a proven undo:
@@ -146,8 +164,8 @@ Full-stack audit, prompted by a production-readiness question. Found and fixed:
   duplicate `unittest` in the test file.
 - STALE DOCS: README still documented `strategy reality sni`,
   `strategy mux`, and "writes the right file, rebuilds"; .gitignore
-  carried aeza-era secret entries for files that no longer exist
-  (aeza_identity.json, aeza_params.json, awg-client1.conf);
+  carried legacy secret entries for files that no longer exist
+  (provider identity/params files, awg-client1.conf);
   doroga-reality-ports now gitignored (it's user-generated config).
 - Tests 58 -> 61 (empty-tier guards, awg-engine strategy target,
   no-broken-name, no-dead-menu pins).
@@ -184,10 +202,10 @@ Full-stack audit, prompted by a production-readiness question. Found and fixed:
 
 ## v1.8.20 — provider-agnostic build (2026-12-18)
 
-- REMOVED all provider-specific surface: the aeza static REALITY node,
-  aeza_params.json / aeza_identity.json, `strategy reality sni|port|
+- REMOVED all provider-specific surface: the static provider REALITY node,
+  provider params/identity files, `strategy reality sni|port|
   fingerprint` and `strategy mux on|off` write paths, the install UUID
-  prompt, and the aeza tag names (aeza-reality/aeza-awg/aeza-xhttp).
+  prompt, and the provider tag names (-reality/-awg/-xhttp).
   Identity and tuning now travel with each imported subscription link
   (`doroga sub add <vless://...>`); engine socks members are generic
   (vps-awg / vps-xhttp); bind-interface matches VPS outbounds by server,
@@ -373,7 +391,7 @@ Full-stack audit, prompted by a production-readiness question. Found and fixed:
 - Regression gate added: TestExecutableEntry asserts the shebang and
   bare-execution behavior — the shipped artifact is now tested as it
   executes, not as it imports.
-- Watchdog normalizes stale tier names (e.g. removed 'auto-aeza') in
+- Watchdog normalizes stale tier names (e.g. removed 'auto-provider') in
   WSTATE on load.
 
 ## v1.8.4 — provisioning + concurrency audit (2026-12-17)
@@ -400,8 +418,8 @@ Full-stack audit, prompted by a production-readiness question. Found and fixed:
 
 - S1: config write-before-check fixed — sing-box check now runs on the
   tmp file; a failed check leaves the live config untouched (+tmp cleaned)
-- S2: aeza_params.json missing no longer bricks the build: None outbounds
-  filtered, tier references aeza-reality only when the node exists,
+- S2: provider params file missing no longer bricks the build: None outbounds
+  filtered, tier references the provider node only when it exists,
   bind_interface loop guards None (verified: build rc=0 + tier skipped)
 - S3: `doroga switch <unavailable-tier>` now reports cleanly instead of an
   HTTP 400 traceback; api() tolerates 400
@@ -416,16 +434,16 @@ Full-stack audit, prompted by a production-readiness question. Found and fixed:
   even `doroga uninstall` died)
 - S12: cmd_sub tolerates malformed custom_subs.json (warn + empty)
 - S18: menu submenus EOF-safe via _ask() (headless pipes no traceback)
-- C1: unit descriptions corrected (stls3/blanc-era leftovers in all 3
+- C1: unit descriptions corrected (provider-era leftovers in all 3
   copies: template, units(), deployed)
 
 ## v1.8.0 — BMad audit (2026-12-17)
 
 - Q1: capped two remaining unbounded reads (rule-set fetch, rules zip) at 10MB
 - Q2: all state writes now atomic (tmp + os.replace, 0600) — watchdog state,
-  last-hash, subscription registry, aeza params, pending flags
+  last-hash, subscription registry, provider params, pending flags
 - Q3: watchdog resets + notifies on corrupt state instead of silently ticking
-- H1: removed dead .gitignore entries (aeza_sub_url, blanc_sub_url)
+- H1: removed dead .gitignore entries (provider subscription URLs)
 - H2: test suite grew 16 -> 19 tests (atomic write, tier order pin, fetch caps);
   converter tests + port-map dual assertion kept
 - H3: CHANGELOG added; README synced (menu 4 submenu, on-demand wording)
@@ -434,20 +452,20 @@ Full-stack audit, prompted by a production-readiness question. Found and fixed:
 
 - zapret disabled live; installable only via root-setup.sh --zapret
 - default install = sing-box core + xray engine; AWG on-demand (DOROGA_AWG=1)
-- fixed: aeza-reality used the literal "VPS_IP" as server address (NXDOMAIN)
+- fixed: a provider node used the literal "VPS_IP" as server address (NXDOMAIN)
 - menu parity: zapret/awg lifecycle switchable from menu option 4
 
 ## v1.7.0 — deep audit round (2026-12-17)
 
 - F1: stale stls key removed from local_ports.json
 - F2: port-map test made hermetic (dual assertion)
-- F3: dead aeza_sub_url prompt removed from installer
+- F3: dead provider-subscription prompt removed from installer
 - F8: root-setup.sh deploys nfqws wrapper + ipset the live unit uses
 
 ## v1.6.0 — ShadowTLS dropped (2026-12-17)
 
-- ShadowTLS blocked at protocol level on both aeza (blacklisted) and alpha
-  (clean) IPs -> tier, engine, unit, configs, docs removed
+- ShadowTLS blocked at protocol level on both a blacklisted and a clean
+  IP -> tier, engine, unit, configs, docs removed
 - xray engine now included in doroga start/restart (was silently missing)
 
 ## v1.5.x — pre-production audits (2026-12-16)

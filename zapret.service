@@ -10,7 +10,7 @@ Type=simple
 # desync corrupts raw REALITY ClientHello handshakes (they fall back to
 # the dest and the client hangs). Established sessions only survived
 # because keepalives pass through the desync — new connections died.
-# REALITY is served direct via the doroga-alpha-bypass unit instead.
+# REALITY is served direct via the doroga-reality-direct unit instead.
 ExecStartPre=/usr/sbin/iptables -t mangle -I OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 200
 ExecStart=/usr/local/bin/doroga-nfqws --qnum=200 --dpi-desync=fake,disorder2 --dpi-desync-fooling=badseq --dpi-desync-autottl --dpi-desync-split-pos=1 --ipset=/usr/local/bin/doroga-ipset
 Restart=always

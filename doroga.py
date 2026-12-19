@@ -21,7 +21,7 @@ Subcommands:
   uninstall [--purge]     stop, disable, remove units; --purge removes
                           the app dir (backed up first)
   strategy <proto> <param>  per-protocol tuning (zapret/reality/awg/port/mux)
-  sub add|list|remove     custom subscription registry
+  sub add|diana|list|remove  custom subscription registry (diana = built-in feed)
   zapret status|install|on|off   lifecycles the (manual-only) desync service
   awg status|install|on|off      lifecycles the (on-demand) AWG engine
   reality-direct status|install|remove|refresh  REALITY direct unit (root-setup core)
@@ -556,7 +556,9 @@ def detect_and_convert(body, prefix):
     return [], 'unknown'
 
 def cmd_sub(args):
-    """doroga sub add <url> [name] | list | remove <name>"""
+    """doroga sub add <url> [name] | diana | list | remove <name>
+    `sub diana` imports the built-in 4Diana public feed as a named
+    tier; `sub add` with no URL prompts to paste any provider link."""
     reg_path = os.path.join(APP, 'custom_subs.json')
     reg = []
     if os.path.exists(reg_path):
@@ -564,8 +566,31 @@ def cmd_sub(args):
             reg = json.load(open(reg_path))
         except Exception as e:
             print(f"WARN: custom_subs.json malformed ({e}) — treating as empty")
-    if not args or args[0] not in ('add', 'list', 'remove'):
+    if not args or args[0] not in ('add', 'diana', 'list', 'remove'):
         print(cmd_sub.__doc__); return
+    if args[0] == 'diana':
+        # the built-in default subscription — explicitly import the
+        # 4Diana public feed as a named tier (auto-diana is always on;
+        # this makes it an explicit member of the custom registry)
+        url = DIANA_URL
+        name = 'diana'
+        import urllib.request as _ur
+        try:
+            req = _ur.Request(url, headers={'User-Agent': 'doroga/1.0'})
+            body = _ur.urlopen(req, timeout=30).read(10 * 1024 * 1024)
+        except Exception as e:
+            print("FAIL: cannot fetch the 4Diana feed:", str(e)[:100]); sys.exit(1)
+        outbs, fmt = detect_and_convert(body, name)
+        if not outbs:
+            print(f"FAIL: format '{fmt}' not recognized or zero usable outbounds"); sys.exit(1)
+        print(f"4Diana: {fmt} | {len(outbs)} outbounds -> tier auto-{name}")
+        reg = [s for s in reg if s['name'] != name]
+        reg.append({"name": name, "url": url, "format": fmt, "count": len(outbs)})
+        _atomic_write(reg_path, json.dumps(reg, indent=1))
+        os.chmod(reg_path, 0o600)
+        print("saved. rebuilding (never-interrupt guard applies)...")
+        cmd_build(force=True)
+        return
     if args[0] == 'list':
         if not reg: print("no custom subscriptions"); return
         for s in reg: print(f"  {s['name']:14s} {s['url']}")
@@ -1701,14 +1726,17 @@ def cmd_menu():
                              '--no-pager', '-n', '40'])
             _ask('\nenter to continue... ')
         elif ch == '11':
-            print(" 1) add subscription    2) list    3) remove")
+            print(" 1) import 4Diana subscription  3) list    5) remove")
+            print(" 2) paste your link (tier name prompted, empty = auto)")
             c = _ask('Choice: ').strip()
             if c == '1':
-                url = _ask('subscription URL: ').strip()
-                name = _ask('tier name (auto-<name>): ').strip()
+                cmd_sub(['diana'])
+            elif c == '2':
+                url = _ask('paste subscription link: ').strip()
+                name = _ask('tier name (auto-<name>, empty = auto): ').strip()
                 if url: cmd_sub(['add', url, name])
-            elif c == '2': cmd_sub(['list'])
-            elif c == '3':
+            elif c == '3': cmd_sub(['list'])
+            elif c == '5':
                 name = _ask('tier name to remove: ').strip()
                 if name: cmd_sub(['remove', name])
             _ask('\nenter to continue... ')
