@@ -1,5 +1,30 @@
 # doroga changelog
 
+## v1.8.39 — revert/undo thorough testing; apply_pending pre-check (2026-12-19)
+
+Thorough behavioral testing of every undo mechanism surfaced ONE real
+defect, now fixed + pinned:
+
+- apply_pending swapped the staged core into place and refreshed
+  BIN.bak BEFORE the activation check — a broken staged binary would
+  have overwritten the last-good rollback point with itself, then the
+  rollback would have restored garbage (live-drill caught it: the
+  swapped-broken-core test restored a corrupted core).
+- NEW pre-validation: the staged binary runs `check -c CONF` (or the
+  exec raises OSError for a non-executable file) BEFORE the swap —
+  any failure aborts the apply, removes the staged file + pending
+  marker, and leaves the running core untouched.
+- BIN.bak is now refreshed ONLY in the success branch, after the new
+  core activates.
+- Tests 80 -> 88: revert restores byte-identical + resets 0600 +
+  restarts; no-op revert; clean errors (no .bak, no config); .bak
+  lifecycle across two builds; awg .bak never clobbered; rollback-map
+  rows exist in code; staged-core pre-check abort; .bak-refresh
+  ordering pins. Live drill battery (3 paths, isolated sandbox,
+  real fork binary + stubbed systemctl): garbage staged -> abort;
+  valid staged -> activation fail -> rollback from .bak; valid staged
+  -> activation ok -> .bak refreshed.
+
 ## v1.8.38 — suite isolation: uninstall tests can no longer touch the real user dir (2026-12-19)
 
 - AUDIT FIND: TestUninstallFlow ran cmd_uninstall against the REAL

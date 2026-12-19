@@ -157,6 +157,25 @@ def apply_pending():
     except Exception:
         pass
     if os.path.exists(STAGED_BIN):
+        # pre-validate the staged binary BEFORE swapping: a truncated or
+        # wrong-arch file must never replace the running core. The check
+        # can raise OSError (non-executable) — same verdict as rc != 0.
+        bad_staged = False
+        if os.path.exists(CONF):
+            try:
+                r = sh([STAGED_BIN, 'check', '-c', CONF], 30)
+                if r.returncode != 0:
+                    bad_staged = True
+                    print("staged core FAILED configuration check; keep the current core")
+                    print(r.stderr[:300])
+            except OSError as e:
+                bad_staged = True
+                print("staged core NOT executable; keep the current core:", str(e)[:80])
+        if bad_staged:
+            os.remove(STAGED_BIN)
+            if os.path.exists(PENDING):
+                os.remove(PENDING)
+            return
         # atomic rename: safe even if the old binary is still being executed
         os.replace(STAGED_BIN, BIN)
         os.chmod(BIN, 0o755)
@@ -171,7 +190,13 @@ def apply_pending():
             notify(f"update failed - rolled back ({reason}); run: sudo setcap cap_net_admin,cap_net_raw+ep {BIN}")
             print("apply FAILED - rolled back to the previous core")
     else:
-        os.remove(PENDING)
+        # the swap is confirmed good — THIS binary becomes the next
+        # rollback point (never refresh .bak before the activation
+        # check: a broken core would overwrite the last good one)
+        shutil.copy2(BIN, BIN + '.bak')
+        os.chmod(BIN + '.bak', 0o755)
+        if PENDING and os.path.exists(PENDING):
+            os.remove(PENDING)
         print(f"deferred change applied ({reason}); doroga restarted")
 
 def sh(args, timeout=60):

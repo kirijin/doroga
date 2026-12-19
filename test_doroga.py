@@ -1217,4 +1217,229 @@ Endpoint = 203.0.113.9:51820
         self.assertIn('doroga reality-direct status', readme)
         self.assertNotIn('alpha-bypass', readme)
 
+class TestRevertUndoMechanics(unittest.TestCase):
+    """v1.8.39: BEHAVIORAL tests of the revert/undo mechanics — the rollback
+    paths run for real in a sandbox, not just string-pinned."""
 
+    def setUp(self):
+        self.src_dir = os.path.dirname(os.path.abspath(__file__))
+
+    @contextlib.contextmanager
+    def _sandbox(self, doroga):
+        d = tempfile.mkdtemp(prefix='revert-')
+        app = os.path.join(d, '.doroga')
+        os.makedirs(app + '/rules', exist_ok=True)
+        os.makedirs(app + '/bin', exist_ok=True)
+        names = ('APP', 'CONF', 'BIN', 'STAGED_BIN', 'RULES', 'CACHE',
+                 'PENDING', 'WSTATE', 'LAST_HASH', 'RULE_ZIP', 'UNIT_DIR',
+                 'REMOTE_RULE_SETS')
+        old = {n: getattr(doroga, n) for n in names}
+        old_home = os.environ.get('HOME')
+        for n in names:
+            setattr(doroga, n, {  # placeholder; set explicitly below
+            }[n]) if False else None
+        doroga.APP = app
+        doroga.CONF = app + '/config.json'
+        doroga.BIN = app + '/bin/sing-box'
+        doroga.STAGED_BIN = app + '/bin/sing-box.staged'
+        doroga.RULES = app + '/rules'
+        doroga.CACHE = app + '/cache.db'
+        doroga.PENDING = app + '/pending'
+        doroga.WSTATE = app + '/wstate.json'
+        doroga.LAST_HASH = app + '/last_hash'
+        doroga.RULE_ZIP = app + '/rule.zip'
+        doroga.UNIT_DIR = os.path.join(d, '.config', 'systemd', 'user')
+        os.makedirs(doroga.UNIT_DIR, exist_ok=True)
+        doroga.REMOTE_RULE_SETS = {}
+        os.environ['HOME'] = d
+        import glob as _g, shutil as _sh
+        for c in _g.glob('/home/*/.doroga/bin/sing-box'):
+            _sh.copy2(c, doroga.BIN)
+            os.chmod(doroga.BIN, 0o755)
+            break
+        try:
+            yield d
+        finally:
+            for n, v in old.items():
+                setattr(doroga, n, v)
+            if old_home is None:
+                os.environ.pop('HOME', None)
+            else:
+                os.environ['HOME'] = old_home
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_revert_restores_config_and_restarts(self):
+        import doroga
+        with self._sandbox(doroga) as d:
+            good = '{"outbounds": [{"type": "direct", "tag": "d"}]}'
+            bad = '{"outbounds": [{"type": "direct", "tag": "d"},"broken":1]}'
+            open(doroga.CONF, 'w').write(bad)
+            open(doroga.CONF + '.bak', 'w').write(good)
+            restarts = []
+            def fake_run(args, *a, **k):
+                restarts.append(args)
+                return type('R', (), {'returncode': 0, 'stdout': '', 'stderr': ''})()
+            with mock.patch.object(doroga.subprocess, 'run', fake_run):
+                doroga.cmd_revert()
+            self.assertEqual(open(doroga.CONF).read(), good,
+                             'revert must restore the backup byte-identical')
+            import stat
+            self.assertEqual(os.stat(doroga.CONF).st_mode & 0o777, 0o600,
+                             'revert must reset the config to 0600')
+            self.assertTrue(any('restart' in a for a in restarts),
+                            'revert must restart the core')
+            self.assertFalse(os.path.exists(doroga.STAGED_BIN),
+                             'revert must not leave a staged binary')
+
+    def test_revert_noop_when_already_backup(self):
+        import doroga
+        with self._sandbox(doroga) as d:
+            cfg = '{"same": true}'
+            open(doroga.CONF, 'w').write(cfg)
+            open(doroga.CONF + '.bak', 'w').write(cfg)
+            calls = []
+            def fake_run(args, *a, **k):
+                calls.append(args)
+                return type('R', (), {'returncode': 0, 'stdout': '', 'stderr': ''})()
+            with mock.patch.object(doroga.subprocess, 'run', fake_run):
+                doroga.cmd_revert()
+            self.assertFalse(calls, 'no-op revert must not restart anything')
+
+    def test_revert_no_backup_clean_error(self):
+        import doroga
+        with self._sandbox(doroga) as d:
+            open(doroga.CONF, 'w').write('{"x": 1}')
+            with self.assertRaises(SystemExit) as cm:
+                doroga.cmd_revert()
+            self.assertEqual(cm.exception.code, 1)
+            self.assertEqual(open(doroga.CONF).read(), '{"x": 1}',
+                             'failed revert must not touch the config')
+
+    def test_revert_no_config_clean_error(self):
+        import doroga
+        with self._sandbox(doroga) as d:
+            open(doroga.CONF + '.bak', 'w').write('{"y": 2}')
+            with self.assertRaises(SystemExit) as cm:
+                doroga.cmd_revert()
+            self.assertEqual(cm.exception.code, 1)
+            self.assertTrue(os.path.exists(doroga.CONF + '.bak'),
+                            'failed revert must not delete the backup')
+
+    def test_build_bak_lifecycle(self):
+        """First build creates NO .bak (nothing to back up); a second
+        build preserves the first config byte-exactly."""
+        import doroga
+        with self._sandbox(doroga) as d:
+            real_sh, real_fetch = doroga.sh, doroga.fetch
+            doroga.sh = lambda args, timeout=60: type('R', (), {'returncode': 0, 'stdout': 'ok', 'stderr': ''})()
+            def fake_run(args, *a, **k):
+                return type('R', (), {'returncode': 0, 'stdout': '', 'stderr': ''})()
+            try:
+                with mock.patch.object(doroga.subprocess, 'run', fake_run):
+                    doroga.fetch = lambda *a, **k: b'{"outbounds": []}'
+                    doroga.cmd_build(force=True)   # first build
+                    self.assertFalse(os.path.exists(doroga.CONF + '.bak'),
+                                     'first build must not create a .bak')
+                    first = open(doroga.CONF).read()
+                    doroga.cmd_build(force=True)   # second build
+            finally:
+                doroga.sh, doroga.fetch = real_sh, real_fetch
+            self.assertTrue(os.path.exists(doroga.CONF))
+            self.assertTrue(os.path.exists(doroga.CONF + '.bak'),
+                            'second build must keep the previous config as .bak')
+            self.assertEqual(open(doroga.CONF + '.bak').read(), first,
+                             '.bak must be a byte-exact copy of the FIRST config')
+
+    def test_awg_bak_never_clobbered(self):
+        """awg-engine.json.bak holds the FIRST (pre-tweak) state — a
+        second mutation must NOT overwrite it."""
+        import doroga
+        with self._sandbox(doroga) as d:
+            eng = {"endpoints": [{"type": "awg", "tag": "awg", "jc": 1}]}
+            open(doroga.APP + '/awg-engine.json', 'w').write(__import__('json').dumps(eng))
+            def fake_run(args, *a, **k):
+                return type('R', (), {'returncode': 0, 'stdout': '', 'stderr': ''})()
+            with mock.patch.object(doroga.subprocess, 'run', fake_run):
+                doroga.cmd_strategy(['awg', 'junk', '10', '20', '30'])
+                doroga.cmd_strategy(['awg', 'junk', '40', '50', '60'])
+            import json as j
+            bak = j.loads(open(doroga.APP + '/awg-engine.json.bak').read())
+            self.assertEqual(bak['endpoints'][0]['jc'], 1,
+                             'bak must keep the ORIGINAL jc=1, never the first mutation')
+            live = j.loads(open(doroga.APP + '/awg-engine.json').read())
+            self.assertEqual(live['endpoints'][0]['jc'], 40,
+                             'live config must show the SECOND mutation')
+
+    def test_apply_pending_precheck_rejects_broken_staged(self):
+        """v1.8.39: apply_pending validates the staged core BEFORE the
+        swap — a non-executable/truncated binary must abort the apply
+        with BIN untouched (a real kill: without the pre-check the
+        garbage core replaced the good one and the rollback .bak had
+        already been overwritten with the same garbage)."""
+        import doroga
+        with self._sandbox(doroga) as d:
+            import json as _j, hashlib as _h
+            open(doroga.CONF, 'w').write(_j.dumps({"outbounds": [{"type": "direct", "tag": "d"}],
+                                                    "route": {"final": "d"}}))
+            _j.dump({"reason": "drill"}, open(doroga.PENDING, 'w'))
+            open(doroga.STAGED_BIN, 'w').write('garbage-not-an-elf' * 100)
+            os.chmod(doroga.STAGED_BIN, 0o755)
+            good = _h.sha256(open(doroga.BIN, 'rb').read()).hexdigest()
+            real_run = subprocess.run
+            def fake_sh(args, timeout=60):
+                if args and args[0] == 'systemctl':
+                    return type('R', (), {'returncode': 0, 'stdout': '', 'stderr': ''})()
+                try:
+                    return real_run(args, capture_output=True, text=True, timeout=timeout)
+                except OSError as e:
+                    return type('R', (), {'returncode': 999, 'stdout': '', 'stderr': str(e)})()
+            old_sh = doroga.sh
+            doroga.sh = fake_sh
+            try:
+                doroga.apply_pending()
+            finally:
+                doroga.sh = old_sh
+            self.assertEqual(_h.sha256(open(doroga.BIN, 'rb').read()).hexdigest(), good,
+                             'pre-check failure must leave the running core untouched')
+            self.assertFalse(os.path.exists(doroga.STAGED_BIN),
+                             'rejected staged core must be removed')
+            self.assertFalse(os.path.exists(doroga.PENDING),
+                             'rejected pending marker must be cleared')
+
+    def test_apply_pending_bak_refresh_only_after_success(self):
+        """v1.8.39: the BIN.bak rollback point is refreshed ONLY after
+        the new core activates — refreshing it before would let a
+        broken core overwrite the last good backup (found by the live
+        drill: the swapped-broken-core test restored garbage)."""
+        import doroga
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('def apply_pending')
+        blk = py[i:py.find('def ', i + 20)]
+        # the refresh line must be AFTER the activation check, never before
+        refr = blk.find("shutil.copy2(BIN, BIN + '.bak')")
+        act = blk.find("if act != 'active':")
+        self.assertGreater(refr, act,
+                           '.bak refresh must sit in the success branch (after the activation check)')
+        # and the pre-check precedes the swap
+        pre = blk.find('bad_staged')
+        swap = blk.find('os.replace(STAGED_BIN, BIN)')
+        self.assertLess(pre, swap, 'staged pre-validation must precede the swap')
+
+    def test_rollback_map_rows_exist_in_code(self):
+        """Every row of the README rollback map must name a mechanism
+        that actually exists in the code."""
+        import doroga
+        readme = open(os.path.join(self.src_dir, 'README.md'), encoding='utf-8').read()
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        rows = readme[readme.find('## Rollback map'):readme.find('`doroga revert` restores')]
+        mechs = {
+            'doroga revert': 'def cmd_revert',
+            'awg-engine.json.bak': "conf + '.bak'",
+            'zapret.service.bak': "svc + '.bak'",
+            '`BIN.bak`': "BIN + '.bak'",
+            '`tun on`': 'auto-rolling back',
+            'config tarball': 'doroga-config-backup',
+        }
+        for label, code in mechs.items():
+            self.assertIn(label, rows, f'README row missing: {label}')
+            self.assertIn(code, py, f'README claims {label} but code lacks {code}')

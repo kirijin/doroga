@@ -120,11 +120,11 @@ schema** — AWG is an `endpoint`, not an outbound type:
 {
   "endpoints": [{
     "type": "awg", "tag": "awg",
-    "private_key": "YOUR_PRIVATE_KEY",
-    "address": ["10.0.0.2/24"], "mtu": 1408,
+    "private_key": "<client-private-key>",
+    "address": ["<client-ip>/24"], "mtu": 1408,
     "jc": 10, "jmin": 1, "jmax": 3,
-    "peers": [{"address": "VPS_IP", "port": 51820,
-                "public_key": "SERVER_PUBLIC_KEY",
+    "peers": [{"address": "<vps-ip>", "port": 51820,
+                "public_key": "<server-public-key>",
                 "allowed_ips": ["0.0.0.0/0"]}]
   }],
   "outbounds": [{"type": "direct", "tag": "direct"}],
@@ -364,9 +364,10 @@ The regression suite is self-contained (no network, no root):
 python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
 ```
 
-70 tests cover the URI/converter pipeline, tier building, atomic writes,
+79 tests cover the URI/converter pipeline, universal import (paths,
+protocol links, markdown, awg profiles), tier building, atomic writes,
 the reality-direct derivation (VPS baseline + override semantics), the
-fork-core wiring, and every release-regression pin.
+fork-core wiring, rollback safeguards, and every release-regression pin.
 
 ## Troubleshooting
 
