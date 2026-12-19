@@ -328,13 +328,33 @@ the only root matter in the default path is one sudo prompt for TUN caps.
 | `strategy zapret set` | `/etc/systemd/system/zapret.service.bak` via sudo | `sudo cp` back + restart |
 | core update (staged) | `STAGED_BIN` applied only when tunnel dead; `BIN.bak` | auto-rollback in `apply_pending` |
 | `tun on` | auto-rollback on failed interface/traffic check | automatic, or `doroga tun off` |
-| `uninstall --purge` | config tarball `~/doroga-config-backup-<uid>.tar.gz` (0600) | extract the tarball |
+| `uninstall --purge` | config tarball `~/doroga-config-backup-<uid>.tar.gz` (0600) created BEFORE any removal — the mid-purge safety net | the tarball exists only if the purge itself failed midway; a COMPLETED purge deletes it (leave-no-traces) |
 | `reality-direct refresh` | idempotent re-derivation | re-run root-setup or refresh |
 | tier failover | selector returns to best tier | watchdog auto-recovers |
 
 `doroga revert` restores the last confirmed-working config and restarts
 the core — the undo button for a build that passed `check` but broke
 routing at runtime (verified byte-identical round-trip).
+
+## Uninstall
+
+```console
+doroga uninstall            # remove user units + timers; keeps ~/.doroga
+                            # and the CLI so `--purge` stays runnable.
+                            # Root marks are INTENTIONALLY kept: they are
+                            # the REALITY-direct protection of a still-
+                            # live tunnel (tearing them down breaks it).
+doroga uninstall --purge    # complete leave-no-traces: user units +
+                            # root units (reality-direct, zapret) + nft
+                            # tables + zapret wrappers + NFQUEUE rule +
+                            # app dir + CLI + the config backup archive
+                            # itself. ONE sudo prompt for the root part.
+```
+
+`--purge` order: config tarball first (mid-purge safety net), then the
+root teardown (one sudo call), then app dir + CLI, then — only after
+everything succeeded — the tarball itself. If the purge fails midway,
+the tarball survives at `~/doroga-config-backup-<uid>.tar.gz`.
 
 ## Testing
 

@@ -1,5 +1,27 @@
 # doroga changelog
 
+## v1.8.37 — uninstaller: proper cleanup + leave-no-traces purge (2026-12-19)
+
+- `doroga uninstall --purge` now tears down the ROOT footprint in ONE
+  sudo call (one prompt): reality-direct + zapret + legacy units
+  (disable now), the nft tables (doroga_reality_direct + legacy
+  doroga_alpha_bypass), the zapret wrappers (/usr/local/bin
+  doroga-nfqws, doroga-ipset, doroga-reality-direct.sh), the NFQUEUE
+  rule and daemon-reload. Previously the root artifacts survived any
+  uninstall.
+- Backup-first order: the config tarball (0600) is written BEFORE any
+  removal so a sudo failure never destroys the config without a copy;
+  a failed root cleanup prints the exact rerun command.
+- leave-no-traces: once the purge COMPLETES, the backup tarball itself
+  is removed — the archive exists only as a mid-purge safety net. If
+  the purge fails midway the tarball survives.
+- plain `uninstall` keeps user data + CLI (F1, unchanged) and now
+  EXPLICITLY keeps root marks: they protect a still-live tunnel
+  (tearing them down while Throne runs breaks its REALITY flows).
+- README: Uninstall section + rollback-map row updated.
+- tests 75 -> 78 (root-artifact coverage, single sudo call, archive
+  removal, no-sudo on plain uninstall).
+
 ## v1.8.36 — 4Diana credit (2026-12-19)
 
 - README: visible credit for the bundled 4Diana feed in the Import

@@ -544,6 +544,112 @@ class TestUninstallFlow(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
+    def test_purge_removes_root_artifacts(self):
+        """v1.8.37: --purge must tear down the ROOT footprint too —
+        reality-direct + zapret units, the nft table, the zapret
+        wrappers, the NFQUEUE rule — in ONE sudo invocation (one
+        password prompt). The sudo script must name every artifact
+        root-setup.sh creates."""
+        import doroga
+        d = tempfile.mkdtemp()
+        try:
+            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            doroga.APP = os.path.join(d, '.doroga')
+            doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
+            os.makedirs(doroga.APP); os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
+            os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
+            open(os.path.join(doroga.APP, 'doroga.py'), 'w').write('x')
+            calls = []
+            old_home = os.environ.get('HOME')
+            os.environ['HOME'] = d  # the purge backup lands in the temp dir
+            from types import SimpleNamespace
+            with mock.patch.object(doroga.subprocess, 'run') as mrun:
+                mrun.side_effect = lambda *a, **k: (calls.append(a[0]), SimpleNamespace(returncode=0))[1]
+                with mock.patch.object(__import__('tarfile'), 'open') as mopen:
+                    def _open(path, *a, **k):
+                        with open(path, 'w') as f:
+                            f.write('x')
+                        class TF:
+                            def __enter__(self): return self
+                            def __exit__(self, *a): return False
+                            def add(self, *a, **k): pass
+                        return TF()
+                    mopen.side_effect = _open
+                    doroga.cmd_uninstall(purge=True)
+            if old_home is None:
+                del os.environ['HOME']
+            else:
+                os.environ['HOME'] = old_home
+            sudo_call = next(c for c in calls if c and c[0] == 'sudo')
+            script = sudo_call[3]  # ['sudo', 'bash', '-c', SCRIPT]
+            for must in ('doroga-reality-direct.service', 'zapret.service',
+                         'doroga-alpha-bypass.service', 'doroga-reality-direct.sh',
+                         'doroga-nfqws', 'doroga-ipset',
+                         'nft delete table ip doroga_reality_direct',
+                         'NFQUEUE'):
+                self.assertIn(must, script, f'root cleanup must cover {must}')
+            self.assertEqual(sum(1 for c in calls if c and c[0] == 'sudo'), 1, 'exactly ONE sudo call (one prompt)')
+            doroga.APP, doroga.CLI_LINK = old_app, old_link
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_purge_removes_backup_archive(self):
+        """v1.8.37: --purge leaves NO traces — the config backup
+        archive itself must be removed once the purge completed."""
+        import doroga
+        d = tempfile.mkdtemp()
+        try:
+            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            doroga.APP = os.path.join(d, '.doroga')
+            doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
+            os.makedirs(doroga.APP); os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
+            os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
+            open(os.path.join(doroga.APP, 'doroga.py'), 'w').write('x')
+            old_home = os.environ.get('HOME')
+            os.environ['HOME'] = d  # the purge backup lands in the temp dir
+            with mock.patch.object(doroga.subprocess, 'run'), \
+                 mock.patch.object(__import__('tarfile'), 'open') as mopen:
+                def _open(path, *a, **k):
+                    open(path, 'w').write('x')
+                    class TF:
+                        def __enter__(self): return self
+                        def __exit__(self, *a): return False
+                        def add(self, *a, **k): pass
+                    return TF()
+                mopen.side_effect = _open
+                doroga.cmd_uninstall(purge=True)
+            if old_home is None:
+                del os.environ['HOME']
+            else:
+                os.environ['HOME'] = old_home
+            import glob as g
+            baks = g.glob(os.path.join(d, 'doroga-config-backup-*.tar.gz'))
+            self.assertEqual(baks, [], '--purge must remove the backup archive (no traces)')
+            doroga.APP, doroga.CLI_LINK = old_app, old_link
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_plain_uninstall_keeps_root_marks(self):
+        """v1.8.37: plain uninstall must NOT call sudo / tear root
+        units — the REALITY-direct marks protect a still-live tunnel."""
+        import doroga
+        d = tempfile.mkdtemp()
+        try:
+            old_app, old_link = doroga.APP, doroga.CLI_LINK
+            doroga.APP = os.path.join(d, '.doroga')
+            doroga.CLI_LINK = os.path.join(d, 'bin', 'doroga')
+            os.makedirs(doroga.APP); os.makedirs(os.path.dirname(doroga.CLI_LINK), exist_ok=True)
+            os.symlink(os.path.join(doroga.APP, 'doroga.py'), doroga.CLI_LINK)
+            calls = []
+            with mock.patch.object(doroga.subprocess, 'run') as mrun:
+                mrun.side_effect = lambda *a, **k: (calls.append(a[0]), None)[1]
+                doroga.cmd_uninstall(purge=False)
+            self.assertFalse(any(c and c[0] == 'sudo' for c in calls),
+                             'plain uninstall must not touch root')
+            doroga.APP, doroga.CLI_LINK = old_app, old_link
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
     def test_purge_removes_link_and_backs_up(self):
         import doroga
         d = tempfile.mkdtemp()
@@ -982,11 +1088,15 @@ Endpoint = 203.0.113.9:51820
 
     def test_sub_backup_archive_private(self):
         """v1.8.24 (C2): the uninstall --purge backup archive holds
-        keys — must be 0600, never world-readable."""
+        keys — must be 0600, never world-readable. v1.8.37: the
+        archive exists only as a mid-purge safety net — once the purge
+        completes it is REMOVED (--purge = leave no traces)."""
         py = open(os.path.join(self.src_dir, 'doroga.py')).read()
-        i = py.find('purged: app dir removed')
-        blk = py[i-600:i]
+        i = py.find('def cmd_uninstall')
+        blk = py[i:py.find('# ---------------- dispatch', i)]
         self.assertIn('os.chmod(bak, 0o600)', blk)
+        self.assertIn('purged: app dir, CLI, root units/tables removed',
+                      blk, 'the purge report must not hide what it removed')
 
     def test_core_staging_atomic_and_guarded(self):
         """v1.8.24 (C1): staged core updates use pid-tmp+os.replace

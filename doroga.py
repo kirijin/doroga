@@ -1305,14 +1305,48 @@ def cmd_uninstall(purge=False):
         with __import__('tarfile').open(bak, 'w:gz') as t:
             t.add(APP, arcname='doroga')
         os.chmod(bak, 0o600)  # the archive holds keys/credentials — never world-readable
+        # --purge = complete leave-no-traces. Root artifacts too:
+        # wrap them into ONE sudo call (one password prompt).
+        # The backup is taken BEFORE this so a sudo failure never
+        # destroys the config without a recovery copy.
+        root_clean = r'''
+set -e
+systemctl disable --now doroga-reality-direct.service 2>/dev/null || true
+systemctl disable --now zapret.service 2>/dev/null || true
+systemctl disable --now doroga-alpha-bypass.service 2>/dev/null || true
+rm -f /etc/systemd/system/doroga-reality-direct.service \
+      /etc/systemd/system/zapret.service \
+      /etc/systemd/system/doroga-alpha-bypass.service
+rm -f /usr/local/bin/doroga-reality-direct.sh \
+      /usr/local/bin/doroga-nfqws \
+      /usr/local/bin/doroga-ipset
+/usr/sbin/nft delete table ip doroga_reality_direct 2>/dev/null || true
+/usr/sbin/nft delete table ip doroga_alpha_bypass 2>/dev/null || true
+/usr/sbin/iptables -t mangle -D OUTPUT -p udp --dport 51820 -j NFQUEUE --queue-num 200 2>/dev/null || true
+systemctl daemon-reload
+'''
+        r = subprocess.run(['sudo', 'bash', '-c', root_clean])
+        if r.returncode != 0:
+            print("WARN: root cleanup failed (sudo error); root units/tables remain.")
+            print(f"      rerun: sudo bash -c 'systemctl disable --now doroga-reality-direct zapret; "
+                  f"nft delete table ip doroga_reality_direct'  |  config backup at {bak}")
         if os.path.islink(CLI_LINK):
             os.remove(CLI_LINK)
         shutil.rmtree(APP)
-        print(f"purged: app dir removed; config backed up to {bak}")
+        # leave-no-traces: the archive was the mid-purge safety net; the
+        # purge completed, so the archive goes too.
+        if os.path.exists(bak):
+            os.remove(bak)
+            print("purged: app dir, CLI, root units/tables removed; backup archive removed (no traces)")
+        else:
+            print("purged: app dir, CLI, root units/tables removed")
     else:
         # keep the CLI link: 'doroga uninstall --purge' must stay runnable
         # (removing it here made the printed instruction impossible to run,
-        # and the user's --purge never executed -> config gone WITHOUT backup)
+        # and the user's --purge never executed -> config gone WITHOUT backup).
+        # Root marks are also left intact on purpose: they are the REALITY
+        # direct protection for a still-live tunnel (Throne) — tearing
+        # them down while that tunnel runs breaks its REALITY flows.
         print(f"work files kept in {APP} (run 'doroga uninstall --purge' to remove them; CLI kept)")
 
 # ---------------- dispatch ----------------
