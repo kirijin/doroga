@@ -1,5 +1,34 @@
 # doroga changelog
 
+## v1.12.0 — the two audit forks, developed + live-verified (2026-12-20)
+
+Fork A — installer tag-pinning (the frs discipline):
+- install.sh now defaults to a PINNED audited tag (v1.12.0) instead of
+  `releases/latest` (re-pointable; a compromised push would install
+  itself). DOROGA_TAG overrides for testing/CI — same escape hatch as
+  the frs FRS_REF. The Windows installer's pin was DRIFTED at v1.9.4
+  (5 releases stale, served /win carried it) — now v1.12.0, redeployed
+  to the served endpoint.
+- the release ceremony now includes the pin bump (install.sh +
+  doroga-win.ps1) — one-commit discipline, like frs.
+
+Fork B — run_enabled marker gates auto-start:
+- NEW marker ~/.doroga/run_enabled, created ONLY by the user's cut
+  actions (`doroga tun on`, `doroga start`), cleared by `stop`.
+  Without it, cmd_build and apply_pending apply configs/binary swaps
+  but NEVER start the core (pre-cut staging is inert — the v1.11.1
+  audit found builds silently activating the staged core). With it,
+  the never-interrupt semantics hold (config applied immediately,
+  deferred updates restart the core and roll back on failure).
+- tun off keeps the marker (socks-only service stays running; it
+  explicitly starts the core after the rebuild); only `stop` ends
+  run-enabled.
+- LIVE-VERIFIED on the host: build without marker -> "core NOT
+  started", core inactive; with marker -> active; start/stop marker
+  lifecycle round-trips; host restored to staged-not-running after.
+- tests 94 -> 98 (TestRunEnabledGate: gate presence + ordering,
+  apply_pending gate, marker lifecycle, installer pin contract).
+
 ## v1.11.1 — deep-audit fixes (2026-12-20)
 
 Deep 2e2 production audit (coda/BMad, six roles) findings shipped:

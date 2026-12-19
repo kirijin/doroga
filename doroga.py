@@ -180,6 +180,15 @@ def apply_pending():
         # atomic rename: safe even if the old binary is still being executed
         os.replace(STAGED_BIN, BIN)
         os.chmod(BIN, 0o755)
+    # post-swap activation: ONLY when run_enabled (post-cut semantics —
+    # a pre-cut host must not be activated by a deferred core update;
+    # the swap itself is applied so the NEXT start uses the new core)
+    run_enabled = os.path.join(APP, 'run_enabled')
+    if not os.path.exists(run_enabled):
+        if PENDING and os.path.exists(PENDING):
+            os.remove(PENDING)
+        print("staged core applied; service NOT started (run_enabled unset)")
+        return
     subprocess.run(['systemctl', '--user', 'restart', 'doroga.service'])
     time.sleep(2)
     act = subprocess.run(['systemctl', '--user', 'is-active', 'doroga'],
@@ -1059,15 +1068,22 @@ def cmd_build(force=False):
         _atomic_write(LAST_HASH, h)
         if os.path.exists(PENDING):
             os.remove(PENDING)
-        # restart or START: try-restart no-ops when the unit is inactive
-        # (tun on/off depend on the rebuilt config being live NOW — a
-        # stopped service would make the tun check falsely fail)
-        if subprocess.run(['systemctl', '--user', 'is-active', 'doroga.service'],
+        # AUTO-START GATE: only when run_enabled is set (the user's cut
+        # sequence created it — `doroga tun on` / `doroga start`). On a
+        # pre-cut host a build must NEVER start the staged core (the
+        # v1.11.1 audit found builds silently activating it; the cut
+        # decides when doroga runs).
+        run_enabled = os.path.join(APP, 'run_enabled')
+        if not os.path.exists(run_enabled):
+            print("config applied; core NOT started (run_enabled unset — pre-cut staging)")
+            print("  start it when ready: doroga start  (or the cut: doroga tun on)")
+        elif subprocess.run(['systemctl', '--user', 'is-active', 'doroga.service'],
                           capture_output=True, text=True).stdout.strip() == 'active':
             subprocess.run(['systemctl', '--user', 'restart', 'doroga.service'])
+            print("tunnel dead: config applied immediately")
         else:
             subprocess.run(['systemctl', '--user', 'start', 'doroga.service'])
-        print("tunnel dead: config applied immediately")
+            print("tunnel dead: config applied immediately")
 
 def cmd_revert():
     """Restore the last working config (config.json.bak is written by
@@ -1405,9 +1421,15 @@ def cmd_tun(arg):
     if arg == 'off':
         if os.path.exists(flag):
             os.remove(flag)
+        # the run_enabled marker STAYS: tun off keeps the core in
+        # socks-only service; only `doroga stop` ends run-enabled
         print("tun disabled flag set; rebuilding")
         cmd_build(force=True)
         time.sleep(3)
+        # socks-only mode needs the core RUNNING — start it explicitly
+        # (the run_enabled marker is gone, so the build didn't start it)
+        sh(['systemctl', '--user', 'start', 'doroga.service'], 15)
+        time.sleep(2)
         iface = sh(['ip', '-br', 'addr', 'show', 'doroga0'], 10)
         print("doroga0 after rebuild:", iface.stdout.strip() or "gone (clean teardown)")
         print("socks-only mode restored; probe:", probe(8) or "FAILED")
@@ -1456,6 +1478,9 @@ def cmd_tun(arg):
         print("stale doroga0 interface detected; it will be replaced on core restart")
 
     # --- enable with auto-rollback ---
+    # mark run-enabled FIRST: the internal build's auto-start gate needs
+    # it, or the tun-up check finds no core and auto-rolls back
+    open(os.path.join(APP, 'run_enabled'), 'w').close()
     open(flag, 'w').write('1')
     print("tun enabled flag set; rebuilding (this restarts the tunnel ~3s)")
     cmd_build(force=True)
@@ -1479,6 +1504,9 @@ def cmd_tun(arg):
         os.remove(flag); cmd_build(force=True)
         print("rolled back to socks-only. journal: journalctl --user -u doroga -n 20")
         sys.exit(1)
+    # the cut's own action: mark doroga run-enabled so builds and
+    # deferred updates auto-start the core from now on
+    open(os.path.join(APP, 'run_enabled'), 'w').close()
     r = sh(['ip', 'route', 'get', '1.1.1.1'], 10)
     print("TUN verified ✓")
     print("  doroga0:", iface.stdout.strip())
@@ -1490,6 +1518,10 @@ def cmd_tun(arg):
 def cmd_stop():
     """Stop the doroga core and both engines. Explicit user action only."""
     units = ['doroga.service', 'doroga-awg.service', 'doroga-xhttp.service']
+    # stopping ends the run-enabled state (pre-cut contract restored)
+    re_marker = os.path.join(APP, 'run_enabled')
+    if os.path.exists(re_marker):
+        os.remove(re_marker)
     for u in units:
         sh(['systemctl', '--user', 'stop', u], 15)
     for u in units:
@@ -1500,7 +1532,10 @@ def cmd_stop():
 
 
 def cmd_start():
-    """Start the doroga core and both engines (AWG, XHTTP)."""
+    """Start the doroga core and both engines (AWG, XHTTP). An explicit
+    start also marks doroga run-enabled (builds/updates auto-start from
+    now on)."""
+    open(os.path.join(APP, 'run_enabled'), 'w').close()
     sh(['systemctl', '--user', 'daemon-reload'], 10)
     sh(['systemctl', '--user', 'start', 'doroga.service'], 15)
     for engine, unit in (('awg-engine.json', 'doroga-awg.service'), ('xray-engine.json', 'doroga-xhttp.service')):

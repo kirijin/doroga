@@ -1320,6 +1320,71 @@ class TestZapretProbe(unittest.TestCase):
         self.assertEqual(best[1], 'split', 'lowest-latency IP match must win')
         del zp._q
 
+class TestRunEnabledGate(unittest.TestCase):
+    """v1.12.0 fork B: the run_enabled marker gates auto-start.
+    Pre-cut (no marker): builds and deferred core updates must NEVER
+    start the staged core. Post-cut (marker): they restart it."""
+
+    def setUp(self):
+        self.src_dir = os.path.dirname(os.path.abspath(__file__))
+
+    def test_build_gate_message_and_flow(self):
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        # the gate exists, tests the marker BEFORE any start
+        i = py.find("AUTO-START GATE")
+        self.assertGreater(i, 0, "the gate must exist")
+        blk = py[i:i+700]
+        self.assertIn("run_enabled", blk)
+        self.assertIn("core NOT started", blk)
+        # the marker write precedes the build inside tun on
+        j = py.find("mark run-enabled FIRST")
+        self.assertGreater(j, 0)
+        self.assertLess(j, py.find("open(flag, 'w').write('1')", j),
+                        "run_enabled must be written BEFORE the tun flag")
+
+    def test_apply_pending_gate(self):
+        import doroga
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('def apply_pending')
+        blk = py[i:py.find('def ', i+20)]
+        self.assertIn("run_enabled", blk)
+        # without the marker: swap applied, service NOT started
+        self.assertIn("service NOT started", blk)
+
+    def test_marker_lifecycle_wired(self):
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        def _func(name):
+            i = py.find('def ' + name)
+            return py[i:py.find('\ndef ', i + 10)]
+        start = _func('cmd_start')
+        self.assertIn("run_enabled'), 'w').close()", start,
+                      "cmd_start must set run_enabled")
+        stop = _func('cmd_stop')
+        self.assertIn("os.remove(re_marker)", stop,
+                      "cmd_stop must clear run_enabled")
+        tun = _func('cmd_tun')
+        off_end = tun.find("if arg != 'on'")
+        off = tun[:off_end]
+        self.assertNotIn("remove(re_marker)", off,
+                         "tun off keeps run_enabled (socks-only service stays)")
+        # the on-path (after the off branch) sets the marker BEFORE its build
+        on_path = tun[off_end:]
+        self.assertIn("run_enabled'), 'w').close()", on_path,
+                      "tun on sets run_enabled BEFORE its build")
+
+    def test_installer_pins_audited_tag(self):
+        """Fork A: installers must default to a PINNED audited release,
+        never `latest` (the re-pointable surface)."""
+        inst = open(os.path.join(self.src_dir, 'install.sh')).read()
+        self.assertNotIn(':-latest}', inst, "install.sh must not default to latest")
+        self.assertRegex(inst, r'DOROGA_TAG:-v\d+\.\d+\.\d+',
+                         "install.sh defaults to a pinned tag")
+        win = open(os.path.join(self.src_dir, 'windows', 'doroga-win.ps1')).read()
+        self.assertNotIn("else { 'latest' }", win)
+        self.assertRegex(win, r"else \{ 'v\d+\.\d+\.\d+' \}",
+                         "win installer pins a tag")
+
+
 class TestWindowsShim(unittest.TestCase):
     """v1.9.0: the Windows path_shims translation — systemctl lifecycle
     -> schtasks, root-only tools -> no-ops. Tested on Linux with a fake
