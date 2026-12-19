@@ -1,5 +1,23 @@
 # doroga changelog
 
+## v1.8.31 — VM cut-rehearsal fixes (2026-12-19)
+
+Dress-rehearsal of the Throne->doroga hand-cut on the VM found five
+defects, all fixed:
+- getcap resolved by absolute path (missing from non-root PATH on
+  Debian -> caps checks crashed)
+- TUN inbound address was a literal placeholder, breaking every
+  `tun on`; now allocated at build time (host/uid-derived private)
+- release core rebuilt with with_gvisor (TUN needs it) on top of
+  awg+clash_api+utls
+- TUN config uses the merged `address` field (inet4/6_address
+  deprecated since 1.10, removed in 1.12)
+- build start/restarts the core based on actual unit state
+  (try-restart no-ops on inactive units); tun-up check polls 20s
+Rehearsal verdict: tun comes up, auto_route captures, auto-rollback
+fires cleanly. VM DNS (DoH-via-host-Throne) is an environment
+artifact, not a product defect. Tests 69 -> 70.
+
 ## v1.8.30 — VPS-scope reality-direct derivation (2026-12-19)
 
 - Live transition test: config-derived marks were being applied to
