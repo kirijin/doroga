@@ -764,15 +764,18 @@ class TestRealityDirectSemantics(unittest.TestCase):
         file ~/.doroga/doroga-reality-ports (port or ip,port lines),
         (c) refresh subcommand so rule changes apply without reboot.
         v1.8.27: the install-VPS baseline (8443/8444) is NEVER
-        optional — derived/override entries ADD to it; adding a second
-        provider must not drop the first provider's marks."""
+        optional. v1.8.30: config-derived marks are scoped to the
+        install VPS only — public-feed nodes ride the tunnel by
+        design (live proof: marking diana nodes direct 504'd where
+        the tunnel passed 384ms); third parties come in ONLY via the
+        override file."""
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
-        # multi-server: derivation must NOT filter by the install VPS
         self.assertIn("pairs.add((vps, 8443))", rs)
         self.assertIn("pairs.add((vps, 8444))", rs)
         self.assertIn("THE VPS BASELINE IS NEVER OPTIONAL", rs)
-        self.assertIn("pairs.add((o['server'], o.get('server_port')))", rs)
-        self.assertIn("pairs.add((addr, obp))", rs)
+        # v1.8.30: config-derived must be VPS-scoped
+        self.assertIn("o.get('server') == vps", rs)
+        self.assertIn("op.get('address') == vps", rs)
         # override file with both bare port and ip,port forms
         self.assertIn("doroga-reality-ports", rs)
         self.assertIn("ip, p = line.split(',', 1)", rs)
@@ -828,9 +831,12 @@ class TestRealityDirectSemantics(unittest.TestCase):
 
     def test_sub_add_scheme_gate(self):
         """v1.8.24 (H2): subscription URLs are restricted to http/https
-        (file:// and friends would read local files into the pipeline)."""
+        (file:// and friends would read local files into the pipeline).
+        v1.8.29: inline single links (vless:// etc) are NOT URLs — they
+        are valid subscription bodies and must pass through."""
         py = open(os.path.join(self.src_dir, 'doroga.py')).read()
         self.assertIn("parsed.scheme not in ('http', 'https')", py)
+        self.assertIn("_u.scheme in ('vless', 'trojan', 'vmess', 'ss')", py)
 
     def test_sub_backup_archive_private(self):
         """v1.8.24 (C2): the uninstall --purge backup archive holds

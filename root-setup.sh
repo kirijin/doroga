@@ -71,7 +71,12 @@ for app in candidates:
         cfg = json.load(open(app + '/config.json'))
         for o in cfg.get('outbounds', []):
             tls = o.get('tls', {})
-            if tls.get('reality', {}).get('enabled') and o.get('server'):
+            # config-derived marks are scoped to the INSTALL VPS only:
+            # public-feed nodes (diana etc) ride the tunnel by design —
+            # marking them direct broke their working tunnel path (504s
+            # live, while the same nodes passed 384ms via the tunnel).
+            if (tls.get('reality', {}).get('enabled') and o.get('server') == vps
+                    and o.get('server_port')):
                 pairs.add((o['server'], o.get('server_port')))
     except Exception:
         pass
@@ -80,11 +85,10 @@ for app in candidates:
         obs = eng.get('outbounds', []) if isinstance(eng.get('outbounds'), list) else []
         for ob in obs:
             st = ob.get('streamSettings', {})
-            if st.get('security') == 'reality':
-                obp = ob.get('settings', {}).get('vnext', [{}])[0].get('port')
-                addr = ob.get('settings', {}).get('vnext', [{}])[0].get('address')
-                if addr and obp:
-                    pairs.add((addr, obp))
+            op = ob.get('settings', {}).get('vnext', [{}])[0] if ob.get('settings', {}).get('vnext') else {}
+            if (st.get('security') == 'reality' and op.get('address') == vps
+                    and op.get('port')):
+                pairs.add((op['address'], op['port']))
     except Exception:
         pass
     # override file: 'port' (assumed the install VPS) or 'ip,port'

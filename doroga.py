@@ -388,8 +388,11 @@ def cmd_log(n=30):
 # ---------------- build ----------------
 
 def fetch(url, cache, timeout=60):
-    # refuse non-http(s) even if a hand-edited registry sneaks one in
+    # refuse non-http(s) unless the value IS an inline sub body (single
+    # vless:// etc links — legit subscriptions, nothing to fetch).
     _u = urlparse(url)
+    if _u.scheme in ('vless', 'trojan', 'vmess', 'ss'):
+        return url.encode()
     if _u.scheme not in ('http', 'https') or not _u.hostname:
         print(f"WARN: refusing non-http(s) fetch URL: {url[:60]}")
         return b''
