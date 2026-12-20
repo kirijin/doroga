@@ -55,13 +55,23 @@ def _domain(label, dom):
 
 
 def _launchctl(args, root=False):
-    """launchctl invocation; root daemons need admin."""
+    """launchctl invocation; root daemons need admin.
+    EVERY call is wall-clock bounded (15s): `launchctl print` on an
+    unloaded gui-domain service can hang on the per-user launchd
+    socket when invoked from a non-Aqua context (found live on the
+    macos-15 CI: build's is-active check deadlocked in
+    subprocess.communicate/select for 120s until the watchdog). A
+    stalled launchctl must fail the check, not freeze the caller."""
     base = ['launchctl']
     if root:
         # CI runners / passwordless sudo: try sudo -n first; on a
         # desktop fall back to one osascript admin prompt per op.
-        r = subprocess.run(['sudo', '-n'] + base + args,
-                           capture_output=True, text=True)
+        try:
+            r = subprocess.run(['sudo', '-n'] + base + args,
+                               capture_output=True, text=True, timeout=15)
+        except subprocess.TimeoutExpired:
+            r = type('R', (), {'returncode': 1, 'stdout': '', 'stderr':
+                               'launchctl timed out'})()
         if r.returncode == 0:
             return r
         try:
@@ -69,10 +79,18 @@ def _launchctl(args, root=False):
                                for a in base + args])
             script = f'do shell script "{joined}" with administrator privileges'
             return subprocess.run(['osascript', '-e', script],
-                                  capture_output=True, text=True)
+                                  capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            return type('R', (), {'returncode': 1, 'stdout': '', 'stderr':
+                                  'osascript timed out'})()
         except FileNotFoundError:
             return r
-    return subprocess.run(base + args, capture_output=True, text=True)
+    try:
+        return subprocess.run(base + args, capture_output=True, text=True,
+                              timeout=15)
+    except subprocess.TimeoutExpired:
+        return type('R', (), {'returncode': 1, 'stdout': '', 'stderr':
+                              'launchctl timed out'})()
 
 
 def _mac_run(args, *a, **k):
@@ -97,7 +115,11 @@ def _mac_run(args, *a, **k):
         target = _domain(label, dom)
         root = (dom == 'system')
         if action == 'is-active':
-            r = _launchctl(['print', target], root=root)
+            # `launchctl list <label>` is the fast existence check
+            # (exit 0 loaded / 3 not-found); `print` on an unloaded
+            # gui-domain label hangs on the per-user socket (seen on
+            # the macos-15 CI — the 120s build freeze).
+            r = _launchctl(['list', label], root=root)
             if r.returncode == 0:
                 return type('R', (), {'returncode': 0, 'stdout': 'active\n',
                                       'stderr': ''})()

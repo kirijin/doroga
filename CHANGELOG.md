@@ -1,5 +1,19 @@
 # doroga changelog
 
+## v1.13.13 — the REAL hang, finally: launchctl print froze the shim
+
+The full faulthandler dump (v1.13.12) exposed the true chain: build's
+is-active check -> the darwin shim -> `launchctl print` -> blocked in
+subprocess.communicate/select for 120s. `launchctl print` on an
+UNLOADED gui-domain label hangs on the per-user launchd socket from
+non-Aqua contexts (the macos-15 runner). NOT DNS — the _net work was
+still right, but this was the actual stall. Fix, two layers:
+- is-active now uses `launchctl list <label>` (the fast loaded/not
+  found check — exit 0/3) instead of `print`;
+- EVERY _launchctl call is wall-clock bounded (15s, 20s for the
+  osascript admin fallback) and returns a failed result on timeout —
+  a stalled launchctl can never freeze a caller again.
+
 ## v1.13.12 — full faulthandler dump in the provision WARN
 
 The v1.13.8+ watchdog SIGABRT + faulthandler produced a dump, but the
