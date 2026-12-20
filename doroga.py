@@ -1396,6 +1396,7 @@ def cmd_install():
         print(f"no config at {CONF} - run: doroga build  (or re-run the installer)")
         sys.exit(1)
     os.makedirs(os.path.dirname(CLI_LINK), exist_ok=True)
+    os.makedirs(UNIT_DIR, exist_ok=True)  # mac: never created before (CI-found 2026-12-20)
     if os.path.islink(CLI_LINK) or os.path.exists(CLI_LINK):
         os.remove(CLI_LINK)
     os.symlink(os.path.join(APP, 'doroga.py'), CLI_LINK)

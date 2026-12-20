@@ -9,26 +9,26 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install, then isolate the hang
+      - name: Install (unbuffered provision), then watch sub diana live
         run: |
-          bash macos/doroga-mac.sh || true
+          set +e
+          bash macos/doroga-mac.sh
           export PATH="$HOME/.doroga/venv/bin:$PATH" PYTHONUNBUFFERED=1
           export SSL_CERT_FILE="$HOME/.doroga/venv/lib/python3.15/site-packages/certifi/cacert.pem" DOROGA_VPS=203.0.113.10
-          echo "--- 1. urllib fetch of the feed (55s cap) ---"
-          "$HOME/.doroga/venv/bin/python" -u scripts/mac-diana-probe.py > /tmp/fetch.log 2>&1 &
-          FPID=$!
-          ( sleep 55; kill "$FPID" 2>/dev/null ) &
-          wait "$FPID"; echo "fetch rc=$?"
-          cat /tmp/fetch.log
-          echo "--- 2. sub diana (100s cap) ---"
+          echo "=== sub diana with live output, 110s cap ==="
           "$HOME/.doroga/venv/bin/python" -u "$HOME/.doroga/doroga.py" sub diana > /tmp/diana.log 2>&1 &
           DPID=$!
-          ( sleep 100; kill "$DPID" 2>/dev/null ) &
+          ( sleep 110; kill "$DPID" 2>/dev/null ) &
+          SPID=$!
           wait "$DPID"; echo "diana rc=$?"
-          tail -25 /tmp/diana.log
-          echo "--- 3. sing-box check -c config.json (45s cap) ---"
-          cd "$HOME/.doroga" && ./bin/sing-box check -c config.json > /tmp/chk.log 2>&1 &
-          CPID=$!
-          ( sleep 45; kill "$CPID" 2>/dev/null ) &
-          wait "$CPID"; echo "check rc=$?"
-          cat /tmp/chk.log
+          kill "$SPID" 2>/dev/null
+          echo "--- full diana log ---"
+          cat /tmp/diana.log
+          echo "=== install, 60s cap ==="
+          "$HOME/.doroga/venv/bin/python" -u "$HOME/.doroga/doroga.py" install > /tmp/inst.log 2>&1 &
+          IPID=$!
+          ( sleep 60; kill "$IPID" 2>/dev/null ) &
+          wait "$IPID"; echo "install rc=$?"
+          tail -12 /tmp/inst.log
+          echo "=== provision.log (the installer's own) ==="
+          cat "$HOME/.doroga/logs/provision.log" 2>/dev/null | tail -20

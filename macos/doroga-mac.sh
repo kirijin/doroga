@@ -219,9 +219,10 @@ export PATH="$VENV/bin:$PATH" SSL_CERT_FILE="$CERT"
 P() { # run the command with a hard timeout, log it, print the tail on
   # fail. NO GNU timeout on macOS — portable watchdog pattern:
   # background the command, background a killer, wait on the command.
+  # PYTHONUNBUFFERED so the tail shows WHERE a hang sits.
   local secs="$1"; shift
   echo "  -- $*  (timeout ${secs}s)"
-  "$@" >"$LOGSD/provision.log" 2>&1 &
+  PYTHONUNBUFFERED=1 "$@" >"$LOGSD/provision.log" 2>&1 &
   local pid=$!
   ( sleep "$secs"; kill "$pid" 2>/dev/null ) &
   local wpid=$!
