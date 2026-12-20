@@ -9,15 +9,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install (to stage), then run provision steps with output
+      - name: Install, then time each provision command separately
         run: |
           bash macos/doroga-mac.sh || true
-          export PATH="$HOME/.doroga/venv/bin:$PATH" SSL_CERT_FILE="$HOME/.doroga/venv/lib/python3.15/site-packages/certifi/cacert.pem" DOROGA_VPS=203.0.113.10
-          echo "=== sub diana ==="
-          doroga sub diana 2>&1 | tail -6
-          echo "=== build ==="
-          doroga build force 2>&1 | tail -8
-          echo "=== install ==="
-          doroga install 2>&1 | tail -6
+          export PATH="$HOME/.doroga/venv/bin:$PATH"
+          CERT="$HOME/.doroga/venv/lib/python3.15/site-packages/certifi/cacert.pem"
+          export SSL_CERT_FILE="$CERT" DOROGA_VPS=203.0.113.10
+          D() { echo "--- CMD: $* ---"; timeout 90 "$@" >/tmp/cmd.out 2>&1; echo "rc=$? (elapsed $SECONDS)"; tail -3 /tmp/cmd.out; }
+          D "$HOME/.doroga/venv/bin/python" "$HOME/.doroga/doroga.py" sub diana
+          D "$HOME/.doroga/venv/bin/python" "$HOME/.doroga/doroga.py" build force
+          D "$HOME/.doroga/venv/bin/python" "$HOME/.doroga/doroga.py" install
+          echo "--- bootstrap test ---"
+          timeout 30 launchctl bootstrap "gui/$(id -u)" "$HOME/.config/doroga/com.doroga.xhttp.plist"; echo "bootstrap rc=$?"
+          timeout 30 sudo launchctl bootstrap system /Library/LaunchDaemons/com.doroga.core.plist; echo "bootstrap system rc=$?"
           echo "=== config check ==="
-          doroga 2>/dev/null; cd "$HOME/.doroga" && ./bin/sing-box check -c config.json 2>&1 | head -3; echo "check rc=$?"
+          cd "$HOME/.doroga" && timeout 30 ./bin/sing-box check -c config.json 2>&1 | head -3; echo "check rc=$?"
