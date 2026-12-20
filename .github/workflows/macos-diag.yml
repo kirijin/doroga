@@ -1,0 +1,20 @@
+name: macos-diag
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the suite with the darwin shim loaded
+        run: |
+          mkdir -p ~/.doroga
+          cp -r windows macos /tmp/ 2>/dev/null || true
+          cp doroga.py zapret_probe.py test_doroga.py ~/.doroga/
+          python3 -m venv ~/.doroga/venv
+          export PATH="$HOME/.doroga/venv/bin:$PATH"
+          cd ~/.doroga
+          python3 -m unittest test_doroga 2>&1 | tail -30
