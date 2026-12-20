@@ -1,5 +1,24 @@
 # doroga changelog
 
+## v1.13.15 — hermetic suite + whole-history purge (2026-12-20)
+
+- The regression suite is now HERMETIC: the revert/lifecycle sandbox
+  previously required a REAL host core binary (~/.doroga/bin/sing-box)
+  and failed on any box without a doroga install — and broke outright
+  when the host's app dir was externally removed. The sandbox now
+  falls back to an executable stub when no core exists (those tests
+  mock sh(); only the path matters). The suite passes anywhere.
+- macos/doroga-mac-remove.sh --purge: leave-no-traces now covers the
+  WHOLE backup history (an earlier plain-uninstall backup survived a
+  later --purge — found by the new uninstall-verify CI job); purge
+  also skips creating a fresh backup (everything goes anyway).
+- windows/doroga-win-uninstall.ps1 --purge: same whole-history fix
+  (GUID-named backups from earlier uninstalls were orphaned).
+- cmd_install on macOS no longer writes dead systemd units into
+  ~/.config/systemd/user (launchd owns the lifecycle) — the marker +
+  CLI link are platform-independent; pinned.
+- tests 106 -> 108.
+
 ## v1.13.14 — polish round: mac uninstall-verify CI + litter guard
 
 - cmd_install on macOS no longer writes dead systemd units into

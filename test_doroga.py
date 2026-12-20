@@ -1531,6 +1531,18 @@ class TestRunEnabledGate(unittest.TestCase):
         after = inst[j:]
         self.assertIn("run_enabled'), 'w').close()", after)
 
+    def test_purge_all_backups(self):
+        """Leave-no-traces must cover the WHOLE backup history (mac
+        uninstall-verify CI found: a plain-uninstall backup survived a
+        later --purge). The mac remove script now erases every
+        doroga-config-backup-* tarball on purge."""
+        import os
+        f = os.path.join(self.src_dir, 'macos', 'doroga-mac-remove.sh')
+        s = open(f).read()
+        self.assertIn("doroga-config-backup-*.tar.gz", s)
+        self.assertIn("ALL backups removed", s)
+        self.assertIn("no new backup", s)
+
     def test_installer_pins_audited_tag(self):
         """Fork A: installers must default to a PINNED audited release,
         never `latest` (the re-pointable surface)."""
@@ -1651,11 +1663,23 @@ class TestRevertUndoMechanics(unittest.TestCase):
                                  + _g.glob('/Users/*/.doroga/bin/sing-box'))
                      if os.path.exists(c)]
         os.environ['HOME'] = d
+        copied = False
         for c in real_core[:1]:
             if os.path.exists(c):
                 _sh.copy2(c, doroga.BIN)
                 os.chmod(doroga.BIN, 0o755)
+                copied = True
                 break
+        if not copied:
+            # HERMETIC SUITE: no host doroga install needed. The
+            # revert/lifecycle tests mock sh(), so the binary's content
+            # never matters — only that the path is an executable file
+            # (the sandbox previously REQUIRED a host core and failed
+            # on boxes without one — found 2026-12-20 when the host's
+            # app dir was externally removed).
+            with open(doroga.BIN, 'w') as _bf:
+                _bf.write('#!/bin/sh\nexit 0\n')
+            os.chmod(doroga.BIN, 0o755)
         try:
             yield d
         finally:

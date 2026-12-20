@@ -24,12 +24,19 @@ done
 sleep 2
 ok "services stopped"
 
-# 2. backup FIRST (keys + configs), then remove
+# 2. backup FIRST (keys + configs), then remove.
+# --purge skips the backup (nothing to preserve: everything goes) and
+# the purge below removes ANY earlier backups too (found by the mac
+# uninstall-verify CI 2026-12-20: a plain-uninstall backup survived a
+# later --purge — leave-no-traces must cover the whole history).
 step "2. backup"
-BAK="$HOME/doroga-config-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
-if [ -d "$APP" ]; then
+BAK=""
+if [ "$PURGE" != "1" ] && [ -d "$APP" ]; then
+  BAK="$HOME/doroga-config-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
   tar -czf "$BAK" -C "$HOME" .doroga 2>/dev/null && ok "backup: $BAK"
-else
+elif [ "$PURGE" = "1" ]; then
+  ok "--purge: no new backup (erasing everything)"
+elif [ ! -d "$APP" ]; then
   warn "no $APP - nothing to back up"
 fi
 
@@ -52,8 +59,10 @@ step "4. remove files"
 if [ "$PURGE" = "1" ]; then
   rm -f "$HOME/.local/bin/doroga" 2>/dev/null
   rm -rf "$APP" "$CONFD" 2>/dev/null
-  rm -f "$BAK" 2>/dev/null
-  ok "--purge: app dir + CLI + backup removed (no traces)"
+  # leave-no-traces covers the WHOLE history: any earlier plain-
+  # uninstall backups go too (CI-found 2026-12-20), plus $BAK if set
+  rm -f "$HOME"/doroga-config-backup-*.tar.gz 2>/dev/null
+  ok "--purge: app dir + CLI + ALL backups removed (no traces)"
 else
   rm -rf "$LOGSD" 2>/dev/null
   ok "app dir + config + CLI kept at $APP (same contract as the Linux

@@ -44,7 +44,11 @@ if (Test-Path $Root) { Remove-Item $Root -Recurse -Force }
 Ok "app dir removed"
 
 if ($Purge) {
-  if (Test-Path $bak) { Remove-Item $bak -Force; Ok "purge: backup removed (no traces)" }
+  # leave-no-traces covers the WHOLE history: earlier uninstalls'
+  # backups must go too (mac CI found the same leak 2026-12-20)
+  Get-ChildItem (Join-Path $env:USERPROFILE 'doroga-config-backup-*.zip') -ErrorAction SilentlyContinue |
+    Remove-Item -Force
+  Ok "purge: ALL backups removed (no traces)"
   Write-Output "== uninstalled --purge: no traces remain"
 } else {
   Write-Output "== uninstalled. Trail: tasks gone, app dir gone, backup at $bak (keep for restore, or run with --purge)"
