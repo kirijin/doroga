@@ -30,11 +30,13 @@ jobs:
         run: |
           # the installer fetches by pinned tag; the tag must exist and
           # carry the darwin core + sidecars (the ceremony promise)
-          TAG=$(grep -o 'DOROGA_TAG:-v[0-9.]*' macos/doroga-mac.sh | cut -d: -f2)
+          TAG=$(sed -n 's/.*DOROGA_TAG:-\([^"}]\+\)}.*/\1/p' macos/doroga-mac.sh | head -1)
+          REPO_N=$(sed -n 's/.*DOROGA_REPO:-\([^"}]\+\)}.*/\1/p' macos/doroga-mac.sh | head -1)
+          echo "TAG=$TAG REPO=$REPO_N"
           for asset in doroga.tar.gz sing-box-darwin-arm64 sing-box-darwin-amd64 \
                        xray-darwin-arm64 xray-darwin-amd64; do
             for side in "$asset" "$asset.sha256"; do
-              curl -fsSL -o /tmp/$side "https://github.com/$(grep -o 'DOROGA_REPO:-[a-z0-9]*/[a-z0-9-]*' macos/doroga-mac.sh | cut -d: -f2)/releases/download/$TAG/$side" \
+              curl -fsSL -o /tmp/$side "https://github.com/$REPO_N/releases/download/$TAG/$side" \
                 || { echo "MISSING: $TAG/$side"; exit 1; }
             done
             echo "present: $asset (+sidecar)"
