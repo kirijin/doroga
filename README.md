@@ -1,8 +1,8 @@
 # doroga
 
 **Headless VPN stack that survives Russian DPI.** One control plane routes
-your traffic across three transports (REALITY, AmneziaWG, upstream
-providers), picks whichever works right now, and blocks ads,
+your traffic across three transports: REALITY, AmneziaWG, and upstream
+providers. It picks whichever transport works right now. It blocks ads,
 scam, and malware before they reach any app on the machine.
 
 Everything about it is automatic. Block lists update themselves. Subscriptions
@@ -17,11 +17,11 @@ See **CHANGELOG.md** for the version history.
 
 Run **`doroga`** with no arguments for a full-screen menu — live tier health
 on top, numbered actions below (switch, deep test, strategy, engines, logs).
-`q` quits, empty input refreshes the status, every option is wired.
+`q` quits. Empty input refreshes the status. Every option is wired.
 
 ## Quick start
 
-Default install is **sing-box + XHTTP (xray)**. AmneziaWG and zapret are
+The default install is **sing-box + XHTTP (xray)**. AmneziaWG and zapret are
 **on-demand only** — installed explicitly, never by default.
 
 The only root matter in the default path is TUN file capabilities, one
@@ -87,9 +87,9 @@ doroga awg status|install|on|off
 doroga log [N] | check | watchdog | install | uninstall [--purge]
 ```
 
-Anything the CLI can do, the interactive menu can do: option 4 covers
-strategy plus the zapret and AWG lifecycles; subscriptions live under
-option 11; uninstall is option 12 with a typed confirmation.
+The interactive menu can do anything the CLI can do. Option 4 covers
+strategy plus the zapret and AWG lifecycles. Subscriptions live under
+option 11. Uninstall is option 12 with a typed confirmation.
 
 ## How it routes
 
@@ -101,8 +101,8 @@ The main sing-box process classifies every connection:
   are blackholed at the routing layer. `curl` to a blocked host dies in
   **4 milliseconds**.
 - **Dead-blocked services** (YouTube, Telegram, Discord, Instagram, X) and
-  anything on the censored-lists go through the tunnel, with DNS resolved
-  through Quad9 over that tunnel so ISP DNS poisoning never applies.
+  anything on the censored-lists go through the tunnel. DNS resolves
+  through Quad9 over that tunnel, so ISP DNS poisoning never applies.
 - **Everything else** goes direct. Split-tunnel is the default mode.
 
 Transport selection runs through a selector with per-tier health checks.
@@ -117,16 +117,16 @@ under everything, not a selectable tier.
 ## The side-kick engines
 
 Transports that sing-box 1.14 can't host as urltest members run as their
-own processes (xray ships by default; the AWG engine is on-demand), each
-exposing a local SOCKS port the main core references:
+own processes, each exposing a local SOCKS port the main core references.
+xray ships by default. The AWG engine is on-demand:
 
 Engine                 Port              Transport
 doroga-awg.service     127.0.0.1:18394   AmneziaWG → VPS UDP 51820
 doroga-xhttp.service   127.0.0.1:18396   XHTTP (xray) → VPS 8443
 
-The engines carry **IP-only destinations**: the main core resolves every
-hostname through Quad9 DoH first, because the amnezia-box fork's internal
-DNS resolver is broken. SOCKS v4 enforces that contract by protocol.
+The engines carry **IP-only destinations**. The main core resolves every
+hostname through Quad9 DoH first — the amnezia-box fork's internal DNS
+resolver is broken. SOCKS v4 enforces that contract by protocol.
 
 **The AWG engine config (`awg-engine.json`) uses the amnezia-box fork
 schema** — AWG is an `endpoint`, not an outbound type:
@@ -153,8 +153,8 @@ amnezia-box fork built with `with_awg` + `with_clash_api` — a stock
 upstream sing-box rejects this config (no awg endpoint type).
 
 > [!NOTE]
-> ShadowTLS v3 was dropped in v1.6.0: Rostelecom's DPI blocked it on both
-> protocol-level, not IP-reputation. AWG rides UDP, which the DPI leaves alone.
+> ShadowTLS v3 was dropped in v1.6.0: Rostelecom's DPI blocked it at the
+> protocol level, not by IP reputation. AWG rides UDP, which the DPI leaves alone.
 
 ## Strategy menu
 
@@ -173,9 +173,9 @@ doroga strategy awg padding 512                 # init junk size
 > (`doroga sub add <vless://...>`). There is no provider-wide
 > `strategy reality`/`strategy mux` surface anymore.
 
-Each command writes its engine config and applies it immediately (zapret
-presets re-render the service file; awg junk/padding rewrite the engine
-config and restart the engine).
+Each command writes its engine config and applies it immediately.
+Zapret presets re-render the service file. AWG junk/padding rewrite the
+engine config and restart the engine.
 
 ## Local ports
 
@@ -185,7 +185,7 @@ doroga strategy port awg 2040          # move any transport's local port
 doroga strategy port mixed 8080        # main socks, AWG engine, XHTTP engine
 ```
 Dependent references (tier members pointing at engine socks) re-wire
-automatically; port collisions are rejected.
+automatically. Port collisions are rejected.
 
 ## Import (only two options)
 
@@ -199,16 +199,16 @@ doroga sub add <vless:// or trojan/ss/vmess link> [name]
 doroga sub add                              # prompts: paste link/file path
 ```
 
-Free text and markdown with embedded links work too — unless the text is
-a JSON array/object or `proxies:` YAML, every `vless:// / trojan:// /
-ss:// / vmess://` link anywhere in the body is picked up.
-An **amneziawg profile file** ([Interface]/[Peer] conf) is detected and
-provisions the AWG ENGINE itself, not a tier — previously kept at
-`awg-engine.json.bak`. `file://` URLs stay refused (remote-injection
-surface); a real path you type is trusted.
+Free text and Markdown with embedded links work too. Unless the text is
+a JSON array/object or `proxies:` YAML, the importer takes every
+`vless:// / trojan:// / ss:// / vmess://` link in the body.
+The importer detects an **amneziawg profile file** ([Interface]/[Peer]
+conf) and provisions the AWG ENGINE itself, not a tier. The previous
+engine config stays at `awg-engine.json.bak`. `file://` URLs stay
+refused (remote-injection surface). A real path you type is trusted.
 
 **2. 4Diana — built-in.** The 4Diana public feed ships as the bundled
-default (the `auto-diana` tier is always built);
+default (the `auto-diana` tier is always built).
 `doroga sub diana` registers it explicitly in the custom registry.
 *Free nodes credit: [EEvanescence/4Diana](https://github.com/EEvanescence/4Diana).*
 
@@ -225,24 +225,24 @@ sudo bash ~/.doroga/root-setup.sh --zapret
 ```
 
 `nfqws` (bol-van zapret v72.13, built from source) then runs as a system
-service, steering **UDP 51820 (the AWG lane)** through an NFQUEUE: fake
-packets poison the DPI's inspection, `disorder2` defeats reassembly,
-`autottl` adapts to your hop distance.
+service and steers **UDP 51820 (the AWG lane)** through an NFQUEUE.
+Fake packets poison the DPI's inspection. `disorder2` defeats
+reassembly. `autottl` adapts to your hop distance.
 
 > [!IMPORTANT]
 > zapret desyncs **only** the AWG udp lane. The REALITY ports (8443 XHTTP
-> / 8444 TCP) are deliberately excluded: the `fake,disorder2+badseq`
-> split corrupts the raw REALITY ClientHello, so new handshakes fall back
-> to the dest and hang (established sessions merely survive on keepalives).
+> / 8444 TCP) are deliberately excluded. The `fake,disorder2+badseq`
+> split corrupts the raw REALITY ClientHello. New handshakes then fall
+> back to the dest and hang (established sessions survive on keepalives).
 > REALITY inbound traffic is instead kept direct by the **reality-direct
 > unit** (see below). Do not re-add `--dport 8443/8444` to the desync.
 
 > [!WARNING]
-> zapret is a system-wide packet filter: while it is active it also affects
-> **other VPN clients on the same machine** (their tunnels to the VPS IPs
-> get desynced too). That is why it is manual, not default: run it only on
-> machines dedicated to doroga, or stop it (`sudo systemctl stop zapret`)
-> before testing another client.
+> zapret is a system-wide packet filter. While it is active, it also
+> affects **other VPN clients on the same machine** (their tunnels to the
+> VPS IPs get desynced too). That is why it is manual, not default. Run
+> it only on machines dedicated to doroga, or stop it
+> (`sudo systemctl stop zapret`) before testing another client.
 
 > [!TIP]
 > `doroga strategy zapret list` shows the active desync strategy and the
@@ -252,13 +252,13 @@ packets poison the DPI's inspection, `disorder2` defeats reassembly,
 ## REALITY direct (installed by default)
 
 `root-setup.sh` (the one-sudo-prompt step, no flags) always installs
-`doroga-reality-direct.service` — a root nft unit marking REALITY flows
-with fwmark `0x2024` at priority mangle-1, i.e. **direct**, before any
-tunnel's prematch chain can capture the traffic.
+`doroga-reality-direct.service`. The unit is a root nft marker for
+REALITY flows: fwmark `0x2024` at priority mangle-1, i.e. **direct**,
+before any tunnel's prematch chain can capture the traffic.
 
 Why: a TUN whose own endpoint is the VPS (Throne, doroga's AWG engine)
-would otherwise capture unmarked REALITY flows into a hairpin that can
-never complete the handshake.
+would otherwise capture unmarked REALITY flows. The flow lands in a
+hairpin that can never complete the handshake.
 
 What gets marked (three sources, never optional-first):
 
@@ -292,16 +292,17 @@ doroga reality-direct remove     # sudo systemctl disable --now the unit
 The hybrid is two specialists doing what each does best:
 
 **sing-box** (the core, one process) handles everything that is *routing*:
-transparent TUN, split-tunnel rules, DNS with per-domain strategy, rule-set
-enforcement (ads/scam/malware/gambling/fake-news blackholed), tier selection
-via urltest groups, and the Clash API that doroga's control plane talks to.
+transparent TUN, split-tunnel rules, DNS with per-domain strategy, and
+rule-set enforcement (ads/scam/malware/gambling/fake-news blackholed).
+It also runs tier selection via urltest groups, plus the Clash API that
+doroga's control plane talks to.
 
 **Side-kick engines** (one process per transport sing-box can't speak)
 handle everything that is *protocol*: the amnezia-box fork for AmneziaWG,
 and xray for XHTTP and ML-KEM.
-Each exposes a local SOCKS port (v4, IP-only) that the main core references
-as a plain socks member -- the bridge that lets sing-box route traffic
-through protocols it doesn't natively understand.
+Each exposes a local SOCKS port (v4, IP-only) that the main core
+references as a plain socks member. That bridge lets sing-box route
+traffic through protocols it doesn't natively understand.
 
 **zapret** (nfqws, system-level, **optional/manual**) handles everything
 that is *packet-level*: fake packets, desync, fragmentation. Transparent
@@ -329,10 +330,11 @@ zapret (nfqws, optional) sits at the packet layer for all of the above
 ## Requirements
 
 Linux with a standard kernel (NFQUEUE, virtio), systemd user session,
-python3. The core binary: sing-box (amnezia-box fork, AWG-capable), built from
-source in a container: no host build toolchain needed. The xray engine
-ships as a release asset. Runs on any Linux where you have a user account;
-the only root matter in the default path is one sudo prompt for TUN caps.
+python3. The core binary is the sing-box amnezia-box fork (AWG-capable),
+built from source in a container. No host build toolchain is needed.
+The xray engine ships as a release asset. Runs on any Linux where you
+have a user account. The only root matter in the default path is one
+sudo prompt for TUN caps.
 
 ## Rollback map (every destructive action has an undo)
 
@@ -341,9 +343,9 @@ the only root matter in the default path is one sudo prompt for TUN caps.
 | `build` (config replace) | `config.json.bak` written before replace | `doroga revert` |
 | `strategy awg junk/padding` | `awg-engine.json.bak` (first mutation, never clobbered) | copy .bak back + engine restart |
 | `strategy zapret set` | `/etc/systemd/system/zapret.service.bak` via sudo | `sudo cp` back + restart |
-| core update (staged) | `STAGED_BIN` applied only when tunnel dead; `BIN.bak` | auto-rollback in `apply_pending` |
+| core update (staged) | `STAGED_BIN` applied only when tunnel dead. `BIN.bak` kept | auto-rollback in `apply_pending` |
 | `tun on` | auto-rollback on failed interface/traffic check | automatic, or `doroga tun off` |
-| `uninstall --purge` | config tarball `~/doroga-config-backup-<uid>.tar.gz` (0600) created BEFORE any removal — the mid-purge safety net | the tarball exists only if the purge itself failed midway; a COMPLETED purge deletes it (leave-no-traces) |
+| `uninstall --purge` | config tarball `~/doroga-config-backup-<uid>.tar.gz` (0600) created BEFORE any removal — the mid-purge safety net | the tarball exists only if the purge itself failed midway. A COMPLETED purge deletes it (leave-no-traces) |
 | `reality-direct refresh` | idempotent re-derivation | re-run root-setup or refresh |
 | tier failover | selector returns to best tier | watchdog auto-recovers |
 
@@ -361,7 +363,7 @@ network's DPI break the AWG lane, and which desync strategy fixes it?":
    CORRUPT (sweeping) / UNREACHABLE (connectivity fault)
 3. sweeps the candidate strategies, each scoped to udp/51820 ONLY —
    the REALITY ports 8443/8444 are never desynced (the poison lesson)
-4. reports the best (exit-IP match + lowest latency); `--apply`
+4. reports the best (exit-IP match + lowest latency). `--apply`
    persists it via the normal zapret preset mechanism
 
 Linux driver: nfqws on a temp NFQUEUE (one root prompt). Windows
@@ -383,31 +385,31 @@ doroga uninstall --purge    # complete leave-no-traces: user units +
 ```
 
 `--purge` order: config tarball first (mid-purge safety net), then the
-root teardown (one sudo call), then app dir + CLI, then — only after
-everything succeeded — the tarball itself. If the purge fails midway,
+root teardown (one sudo call), then app dir + CLI. The tarball itself
+goes last — only after everything succeeded. If the purge fails midway,
 the tarball survives at `~/doroga-config-backup-<uid>.tar.gz`.
 
 ## Windows
 
 Native Windows installer (PowerShell 5.1+, no admin required for the
-core; one UAC prompt only for the optional zapret WinDivert driver):
+core, one UAC prompt only for the optional zapret WinDivert driver):
 
 ```console
 powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online/win | iex"
 ```
 
 What it delivers: fork sing-box.exe (AWG-capable) + xray.exe, the full
-universal-import and tier surface, scheduled tasks instead of systemd
-units, and Flowseal's Windows zapret (winws2.exe + WinDivert) for the
-DPI layer — desyncing ONLY the AWG udp lane, never the REALITY ports.
-Linux doroga keeps bol-van's Linux zapret unchanged.
+universal-import and tier surface, and scheduled tasks instead of
+systemd units. For the DPI layer it ships Flowseal's Windows zapret
+(winws2.exe + WinDivert). It desyncs ONLY the AWG udp lane, never the
+REALITY ports. Linux doroga keeps bol-van's Linux zapret unchanged.
 
 What it does NOT: the Linux-only layers (nfqws/NFQUEUE, reality-direct
 nft marks, TUN auto-route) map differently on Windows. Not applicable
-components are no-ops with explicit messages. The AWG live handshake
-was verified on a Windows VM up to the egress path (the VM's upstream
-network swallows AWG UDP for ANY guest — Linux control identical); the
-final handshake proof belongs to a machine on a normal network.
+components are no-ops with explicit messages. A Windows VM verified the
+AWG live handshake up to the egress path. The VM's upstream network
+swallows AWG UDP for ANY guest — Linux control identical. The final
+handshake proof belongs to a machine on a normal network.
 
 Uninstall: `powershell -File %USERPROFILE%\.doroga\windows\doroga-win-uninstall.ps1`
 (`--purge` removes the config backup too — leave-no-traces).
@@ -421,10 +423,11 @@ python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
 ```
 
 99 tests cover the URI/converter pipeline, universal import (paths,
-protocol links, markdown, awg profiles), tier building, atomic writes,
-the reality-direct derivation (VPS baseline + override semantics), the
-fork-core wiring, rollback safeguards, the Windows shim, the
-run_enabled gate, and the zapret prober — every release-regression pin.
+protocol links, markdown, awg profiles), tier building, and atomic
+writes. A separate group covers the reality-direct derivation (VPS
+baseline + override semantics), the fork-core wiring, and rollback
+safeguards. It also pins the Windows shim, the run_enabled gate, and
+the zapret prober — every release-regression pin.
 
 ## Release discipline
 
@@ -432,9 +435,9 @@ run_enabled gate, and the zapret prober — every release-regression pin.
   re-pointable target would let a compromised push install itself).
   `DOROGA_TAG` (Linux) / `DOROGA_REF` (Windows) override for testing.
 - Every release bumps the pin in `install.sh` + `windows/doroga-win.ps1`
-  in the same commit that cuts the tag — a fresh install or an upgrade
-  always serves the release it names, and the pinned tag always ships
-  the release that bumped it.
+  in the same commit that cuts the tag. A fresh install or an upgrade
+  always serves the release it names. The pinned tag always ships the
+  release that bumped it.
 - Release tarballs are built with `./make-release-tarball.sh <tag>`
   (git archive), so git-ignored worktree junk can never enter an
   artifact.
@@ -454,7 +457,7 @@ countermeasure ranking that shaped this design.
 
 **Cores**
 
-The main core is upstream [sing-box](https://github.com/SagerNet/sing-box); the
+The main core is upstream [sing-box](https://github.com/SagerNet/sing-box). The
 shipped binary is built from the [amnezia-vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box)
 fork for AmneziaWG support. Packet-level DPI evasion is
 [bol-van/zapret](https://github.com/bol-van/zapret) (`nfqws`, built from
@@ -468,8 +471,8 @@ REALITY from [XTLS/REALITY](https://github.com/XTLS/REALITY).
 
 **Data**
 
-Free-tier nodes come from [EEvanescence/4Diana](https://github.com/EEvanescence/4Diana);
-block lists from [hagezi/dns-blocklists](https://github.com/hagezi/dns-blocklists),
+Free-tier nodes come from [EEvanescence/4Diana](https://github.com/EEvanescence/4Diana).
+Block lists come from [hagezi/dns-blocklists](https://github.com/hagezi/dns-blocklists),
 [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat)
 and the sing-box rule-set conversions by [razaxq](https://github.com/razaxq/dns-blocklists-sing-box).
 
