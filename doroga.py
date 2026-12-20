@@ -1040,6 +1040,37 @@ def cmd_build(force=False):
     dns_final = 'remote-doh' if mode == 'full' else 'direct-dns'
     print(f"routing mode: {mode} (final -> {route_final})")
 
+    # ---- global outbound tag sanitize + dedupe (the single choke
+    # point; found by the macos-15 CI 2026-12-20: the 4Diana feed
+    # carries duplicate row names differing only by a trailing space,
+    # and provider tags ship raw (emoji/pipes/|) — sing-box FATALs on
+    # duplicate tags, killing build -> install -> core. Sanitize EVERY
+    # tag and suffix duplicates so no feed can break the config.
+    _cfg_outbounds = (([vps_awg_member] if vps_awg_member else []) +
+                      ([vps_xhttp] if vps_xhttp else []) +
+                      diana_nodes + tiers + custom_subs_nodes +
+                      country_groups + [sel,
+                      {"type": "direct", "tag": "direct"},
+                      {"type": "block", "tag": "blocked"}])
+    _seen_tags = {}
+    _tagmap = {}
+    for _o in _cfg_outbounds:
+        if not isinstance(_o, dict) or not _o.get('tag'):
+            continue
+        _base = re.sub(r'[^\w-]', '', str(_o['tag']))[:60] or 'node'
+        if _base in _seen_tags:
+            _seen_tags[_base] += 1
+            _base = f"{_base}-{_seen_tags[_base]}"
+        else:
+            _seen_tags[_base] = 1
+        _tagmap[str(_o['tag'])] = _base
+        _o['tag'] = _base
+    # urltest/selector member lists reference the PRE-sanitize tags —
+    # rewrite every outbound reference through the same mapping
+    for _t in _cfg_outbounds:
+        if isinstance(_t, dict) and isinstance(_t.get('outbounds'), list):
+            _t['outbounds'] = [_tagmap.get(str(x), x) for x in _t['outbounds']]
+
     cfg = {
       "log": {"level": "warn", "timestamp": True},
       "experimental": {"clash_api": {"external_controller": "127.0.0.1:9097", "secret": secret},
@@ -1052,9 +1083,7 @@ def cmd_build(force=False):
           {"domain_suffix": [".ru", ".su", ".xn--p1ai", "opencode.ai"], "server": "direct-dns"}],
         "final": dns_final},
       "inbounds": inbounds,
-      "endpoints": [],
-      "outbounds": (([vps_awg_member] if vps_awg_member else []) + ([vps_xhttp] if vps_xhttp else []) + diana_nodes + tiers + custom_subs_nodes + country_groups + [sel,
-        {"type": "direct", "tag": "direct"}, {"type": "block", "tag": "blocked"}]),
+      "outbounds": _cfg_outbounds,
       "route": {"default_domain_resolver": "remote-doh",
         "rule_set": rule_set_defs,
         "rules": [{"action": "sniff"}, {"ip_is_private": True, "outbound": "direct"},

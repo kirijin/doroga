@@ -1,5 +1,25 @@
 # doroga changelog
 
+## v1.13.3 — feed-duplicate-tag FATAL (found by the macos CI; affects
+## Linux too) (2026-12-20)
+
+- B: the 4Diana feed (and any provider feed) can ship duplicate
+  outbound names differing only by a trailing space/emoji — the raw
+  provider tags went into the config, and sing-box FATALs on
+  duplicate tags ("decode config: duplicate outbound/endpoint tag"),
+  killing build -> install -> the core (the Linux host would have
+  hit it on its next forced rebuild). NOW: a global sanitize+dedupe
+  pass at the single config-assembly choke point rewrites EVERY
+  outbound tag to a wire-safe word and suffixes duplicates (-2, -3);
+  urltest/selector member lists are re-mapped through the same
+  mapping. Verified live: 148 outbounds, ZERO duplicate tags,
+  sing-box check rc=0.
+- The macos-install CI also proved (v1.13.2): installer full-stack
+  GREEN on macos-15 arm64 — probe -> venv+certifi -> sidecar-verified
+  fetch -> full 106-test gate -> plist lint -> launchd bootstrap
+  (core+awg as system daemons, engine+timers as gui agents) -> health
+  polls; suite + shim load correctly on darwin.
+
 ## v1.13.1 — mac installer: full-surface staging (2026-12-20)
 
 The first real macos-15 CI pass found the gate failing: the stage
