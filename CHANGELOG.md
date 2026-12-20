@@ -1,5 +1,15 @@
 # doroga changelog
 
+## v1.13.9 — 4Diana fetch: DNS-proof wall-clock cap (2026-12-20)
+
+The faulthandler dump (v1.13.8) pinned the stall to module-level
+eval with NO python frame — classic getaddrinfo blackhole: urllib's
+per-recv timeout does NOT cover DNS, so a non-answering resolver
+hangs urlopen forever. The fetch now runs in a worker thread with a
+25s future timeout covering DNS + connect + TLS + read; the import
+fails NAMED when the wall-clock trips. The macos-install main run
+kept installing fine (WARN path) — this closes the last hang.
+
 ## v1.13.8 — provision watchdog: faulthandler stack dump (2026-12-20)
 
 The sub diana stall inside P() survived the 20s socket bound and the

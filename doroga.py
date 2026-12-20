@@ -734,14 +734,25 @@ def cmd_sub(args):
         name = 'diana'
         import urllib.request as _ur
         import socket as _sock
+        import concurrent.futures as _cf
+        # WALL-CLOCK bound that ALSO covers DNS: urllib's timeout is
+        # per-recv and does NOT cover getaddrinfo (a blackholed
+        # resolver hangs urlopen forever — seen repeatedly on the
+        # macos-15 runner: sub diana never printed, died only to the
+        # installer's watchdog). A worker-thread future caps the
+        # WHOLE exchange: DNS + connect + TLS + read.
+        def _fetch_feed():
+            return _ur.urlopen(req, timeout=20).read(10 * 1024 * 1024)
         try:
             req = _ur.Request(url, headers={'User-Agent': 'doroga/1.0'})
-            # WALL-CLOCK bound: urllib's timeout is per-recv, so a
-            # trickling server can reset it forever (seen on the
-            # macos-15 runner: sub diana hung past its 120s cap).
-            # A socket-level deadline caps the whole transfer.
             _sock.setdefaulttimeout(20)
-            body = _ur.urlopen(req, timeout=20).read(10 * 1024 * 1024)
+            with _cf.ThreadPoolExecutor(max_workers=1) as _ex:
+                _fut = _ex.submit(_fetch_feed)
+                try:
+                    body = _fut.result(timeout=25)
+                except _cf.TimeoutError:
+                    print("FAIL: 4Diana feed fetch timed out (DNS/TLS wall-clock 25s)");
+                    sys.exit(1)
             _sock.setdefaulttimeout(None)
         except Exception as e:
             print("FAIL: cannot fetch the 4Diana feed:", str(e)[:100]); sys.exit(1)
