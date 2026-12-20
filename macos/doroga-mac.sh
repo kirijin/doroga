@@ -17,7 +17,7 @@
 # system-domain bootstrap). CI runners with passwordless sudo skip it.
 set -u
 
-TAG="${DOROGA_TAG:-v1.13.5}"        # pinned audited release (never latest)
+TAG="${DOROGA_TAG:-v1.13.6}"        # pinned audited release (never latest)
 REPO="${DOROGA_REPO:-kirijin/doroga}"
 GH="https://github.com/$REPO"
 APP="$HOME/.doroga"
@@ -276,13 +276,19 @@ else
 fi
 
 # ---- 10. CLI wrapper + done
+# ATOMIC write: `cat > ~/.local/bin/doroga` would follow the symlink
+# that `doroga install` creates (cmd_install's CLI_LINK) and clobber
+# the REAL doroga.py with the wrapper (found on the macos-15 CI
+# 2026-12-20: post-install the staged CLI was 2 lines of wrapper).
+# temp+mv replaces the symlink itself, never its target.
 step "10. CLI + done"
 mkdir -p "$HOME/.local/bin"
-cat > "$HOME/.local/bin/doroga" <<EOF
+cat > "$HOME/.local/bin/doroga.tmp" <<EOF
 #!/bin/bash
 exec "$VPY" "$APP/doroga.py" "\$@"
 EOF
-chmod 755 "$HOME/.local/bin/doroga"
+chmod 755 "$HOME/.local/bin/doroga.tmp"
+mv -f "$HOME/.local/bin/doroga.tmp" "$HOME/.local/bin/doroga"
 ok "CLI: $HOME/.local/bin/doroga"
 echo
 echo "  doroga installed on macOS ($ARCH):"

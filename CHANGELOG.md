@@ -1,5 +1,20 @@
 # doroga changelog
 
+## v1.13.6 — mac install crash + CLI clobber (CI-found, both real)
+
+- B: `doroga install` crashed on macOS with FileNotFoundError on
+  ~/.config/systemd/user (UNIT_DIR was never created by the mac
+  path; Linux installers made it). cmd_install now mkdirs it.
+- B (worse, live-found on macos-15): the installer's CLI-wrapper
+  write `cat > ~/.local/bin/doroga` FOLLOWED the symlink that
+  `doroga install` had created (cmd_install's CLI_LINK) and
+  overwrote the REAL doroga.py with the 2-line wrapper — after
+  install the staged CLI was a Python-syntax-error stub. The
+  wrapper is now written atomically via temp+mv (replaces the
+  symlink, never its target).
+- The provision unbuffered log (tail-on-fail) will pin the
+  remaining step-8 stall on the runner.
+
 ## v1.13.5 — portable provision watchdog (macOS has no GNU timeout)
 
 v1.13.4 wrapped every provision subcommand in GNU `timeout`, which
