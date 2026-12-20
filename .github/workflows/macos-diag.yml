@@ -22,7 +22,11 @@ jobs:
           SPID=$!
           wait "$DPID"; echo "diana rc=$?"
           kill "$SPID" 2>/dev/null
-          echo "--- full diana log ---"
+          echo "--- diana log (30s cap) ---"
+          "$HOME/.doroga/venv/bin/python" -u "$HOME/.doroga/doroga.py" sub diana > /tmp/diana.log 2>&1 &
+          DPID=$!
+          ( sleep 30; kill "$DPID" 2>/dev/null ) &
+          wait "$DPID"; echo "diana rc=$?"
           cat /tmp/diana.log
           echo "=== install, 60s cap ==="
           "$HOME/.doroga/venv/bin/python" -u "$HOME/.doroga/doroga.py" install > /tmp/inst.log 2>&1 &
