@@ -1,5 +1,14 @@
 # doroga changelog
 
+## v1.13.12 — full faulthandler dump in the provision WARN
+
+The v1.13.8+ watchdog SIGABRT + faulthandler produced a dump, but the
+installer's WARN printed only the last 12 lines — the python-level
+frames (the actual hang line) sat in the clipped head, and the NUL
+bytes made tail call it "Binary file". The WARN now cats the FULL
+sanitized log (printable chars only) so the next stall shows its
+exact stack.
+
 ## v1.13.11 — DNS-proof EVERY remote fetch (the full mac hang class)
 
 The runner's resolver intermittently blackholes getaddrinfo; urllib's

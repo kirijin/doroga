@@ -17,7 +17,7 @@
 # system-domain bootstrap). CI runners with passwordless sudo skip it.
 set -u
 
-TAG="${DOROGA_TAG:-v1.13.11}"        # pinned audited release (never latest)
+TAG="${DOROGA_TAG:-v1.13.12}"        # pinned audited release (never latest)
 REPO="${DOROGA_REPO:-kirijin/doroga}"
 GH="https://github.com/$REPO"
 APP="$HOME/.doroga"
@@ -230,8 +230,8 @@ P() { # run the command with a hard timeout, log it, print the tail on
   wait "$pid"; rc=$?
   kill "$wpid" 2>/dev/null
   if [ "$rc" != "0" ]; then
-    echo "  WARN: $* rc=$rc (tail:)"
-    tail -12 "$LOGSD/provision.log" 2>/dev/null
+    echo "  WARN: $* rc=$rc (FULL log:)"
+    cat "$LOGSD/provision.log" 2>/dev/null | tr -cd '\11\12\15\40-\176' | head -40
     return 1
   fi
 }
