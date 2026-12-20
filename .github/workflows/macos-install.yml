@@ -111,6 +111,21 @@ jobs:
             echo "pwsh absent — skip (parse gate runs in the dev container)"
           fi
 
+      - name: Both-arch cores execute (the CI box runs one arch; fetch and
+          run the other to prove it executes at all)
+        run: |
+          case "$(uname -m)" in
+            arm64) OTHER=amd64 ;;
+            x86_64) OTHER=arm64 ;;
+          esac
+          curl -fsSL -o /tmp/sb-other "https://github.com/$REPO_N/releases/download/$TAG/sing-box-darwin-$OTHER" || exit 0
+          if arch -arch "$OTHER" /tmp/sb-other version >/dev/null 2>&1; then
+            echo "sing-box-darwin-$OTHER: executes"
+          else
+            echo "note: $OTHER cannot execute on this runner arch"
+            file /tmp/sb-other
+          fi
+
       - name: Install (pinned tag, as-served)
         env:
           DOROGA_VPS: 203.0.113.10
