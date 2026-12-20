@@ -54,6 +54,28 @@ jobs:
           [ -n "$miss" ] && { echo "MISSING: $miss"; exit 1; }
           echo "all assets present (+sidecars)"
 
+      - name: Served-endpoint parity (the /mac /win / one-liners must be the
+          release, or users install stale builds — found DRIFTED on
+          2026-12-20, / and /win still pinned v1.12.x)
+        run: |
+          set +e
+          count=0
+          while [ "$count" -lt 5 ]; do
+            curl -fsSL -A "Mozilla/5.0" "https://doroga.cache-node.online/?p=$count" -o /tmp/s_l
+            curl -fsSL -A "Mozilla/5.0" "https://doroga.cache-node.online/win?p=$count" -o /tmp/s_w
+            curl -fsSL -A "Mozilla/5.0" "https://doroga.cache-node.online/mac?p=$count" -o /tmp/s_m
+            l=$(grep -c 'DOROGA_TAG:-v' /tmp/s_l 2>/dev/null)
+            w=$(grep -c "v1\." /tmp/s_w 2>/dev/null)
+            m=$(grep -c 'DOROGA_TAG:-v' /tmp/s_m 2>/dev/null)
+            [ "$l" -gt 0 ] && [ "$w" -gt 0 ] && [ "$m" -gt 0 ] && break
+            count=$((count + 1)); sleep 10
+          done
+          # every served installer must pin the release under test
+          grep -q "DOROGA_TAG:-$TAG" /tmp/s_l || { echo "served / pins stale"; exit 1; }
+          grep -q "'v$TAG'" /tmp/s_w || { echo "served /win pins stale"; exit 1; }
+          grep -q "DOROGA_TAG:-$TAG" /tmp/s_m || { echo "served /mac pins stale"; exit 1; }
+          echo "served endpoints pin $TAG"
+
       - name: Install (pinned tag, as-served)
         env:
           DOROGA_VPS: 203.0.113.10
