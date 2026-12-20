@@ -1456,9 +1456,18 @@ def cmd_install():
     if os.path.islink(CLI_LINK) or os.path.exists(CLI_LINK):
         os.remove(CLI_LINK)
     os.symlink(os.path.join(APP, 'doroga.py'), CLI_LINK)
-    for name, body in units().items():
-        open(os.path.join(UNIT_DIR, name), 'w').write(body)
-    subprocess.run(['systemctl', '--user', 'daemon-reload'])
+    # linux: install the systemd surface. macOS: launchd owns the
+    # lifecycle (the mac installer's plists) — writing dead systemd
+    # units into ~/.config/systemd/user is inert litter (polish find
+    # 2026-12-20).
+    if sys.platform != 'darwin':
+        for name, body in units().items():
+            open(os.path.join(UNIT_DIR, name), 'w').write(body)
+        subprocess.run(['systemctl', '--user', 'daemon-reload'])
+        subprocess.run(['systemctl', '--user', 'enable', '--now',
+                         'doroga.service', 'doroga-watchdog.timer', 'doroga-build.timer', 'doroga-update.timer'])
+    else:
+        print("macOS: launchd plists own the lifecycle (units skipped)")
     # INSTALL = THE CUT'S DECISION POINT: arming units + timers is only
     # meaningful when the cut has happened. Set run_enabled HERE (the
     # gate's marker) so the armed state and the marker can never
@@ -1468,9 +1477,9 @@ def cmd_install():
     # absent — the staged host stays inert (found 2026-12-20: install
     # enabled+started the core behind the gate's back).
     open(os.path.join(APP, 'run_enabled'), 'w').close()
-    subprocess.run(['systemctl', '--user', 'enable', '--now',
-                     'doroga.service', 'doroga-watchdog.timer', 'doroga-build.timer', 'doroga-update.timer'])
-    print("installed: units + timers enabled; CLI at", CLI_LINK)
+    print("installed: lifecycle armed; CLI at", CLI_LINK)
+    if sys.platform == 'darwin':
+        print("  (macOS: launchd plists own start/stop — see macos/doroga-mac-remove.sh)")
 
 def cmd_uninstall(purge=False):
     engine_units = ('doroga-awg.service', 'doroga-xhttp.service')

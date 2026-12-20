@@ -72,6 +72,42 @@ jobs:
           doroga build force 2>&1 | tail -2
           doroga switch sb 2>&1 | head -2 || true
 
+  uninstall-verify:
+    runs-on: macos-15
+    timeout-minutes: 25
+    needs: install-verify
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, then REMOVE with the leave-no-traces teardown
+        run: |
+          bash macos/doroga-mac.sh || true
+          # teardown: backup first, stop all services, remove plists
+          bash macos/doroga-mac-remove.sh
+          echo "=== residue audit ==="
+          UID_N="$(id -u)"
+          for label in com.doroga.core com.doroga.awg com.doroga.xhttp \
+                       com.doroga.watchdog com.doroga.build com.doroga.update; do
+            if launchctl print "gui/$UID_N/$label" >/dev/null 2>&1 \
+               || sudo launchctl print "system/$label" >/dev/null 2>&1; then
+              echo "RESIDUE: $label still loaded"; exit 1
+            fi
+          done
+          echo "launchd labels: clean"
+          ls "$HOME/Library/LaunchAgents/"com.doroga.* 2>/dev/null && { echo "RESIDUE: gui plists"; exit 1; } || echo "gui plists: clean"
+          sudo ls /Library/LaunchDaemons/com.doroga.* 2>/dev/null && { echo "RESIDUE: system plists"; exit 1; } || echo "system plists: clean"
+          [ -e "$HOME/.doroga" ] && echo "app dir kept (no --purge) — OK" || echo "app dir: absent"
+          ls "$HOME"/doroga-config-backup-*.tar.gz >/dev/null 2>&1 && echo "backup: present" || { echo "RESIDUE: no config backup"; exit 1; }
+          # and the CLI: kept by contract
+          [ -e "$HOME/.local/bin/doroga" ] && echo "CLI kept (contract)" || echo "CLI absent"
+
+      - name: Purge pass — leave-no-traces
+        run: |
+          DOROGA_PURGE=1 bash macos/doroga-mac-remove.sh --purge
+          echo "=== purge residue audit ==="
+          [ -e "$HOME/.doroga" ] && { echo "RESIDUE: app dir survives purge"; exit 1; } || echo "app dir: GONE"
+          ls "$HOME"/doroga-config-backup-*.tar.gz >/dev/null 2>&1 && { echo "RESIDUE: backup survives purge"; exit 1; } || echo "backups: GONE"
+          [ -e "$HOME/.local/bin/doroga" ] && { echo "RESIDUE: CLI survives purge"; exit 1; } || echo "CLI: GONE"
+
       - name: Show logs on failure (diagnostics)
         if: failure()
         run: |

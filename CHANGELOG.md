@@ -1,5 +1,20 @@
 # doroga changelog
 
+## v1.13.14 — polish round: mac uninstall-verify CI + litter guard
+
+- cmd_install on macOS no longer writes dead systemd units into
+  ~/.config/systemd/user (launchd owns the lifecycle there) — the
+  run_enabled marker + CLI link are platform-independent. Pinned.
+- macos/doroga-mac-remove.sh: the plain uninstall now KEEPS the CLI
+  (same contract as the Linux plain uninstall — the CLI survives so
+  `doroga install` can re-arm); only --purge removes it. Aligned with
+  the pinned Linux semantics.
+- CI: new uninstall-verify job on macos-15 — installs, runs the
+  leave-no-traces teardown, audits ZERO launchd residue (all six
+  labels, gui + system plists), asserts the config backup exists,
+  then the --purge pass asserts app dir + backup + CLI all GONE.
+  The mac removal path is now runner-proven, not just drafted.
+
 ## v1.13.13 — the REAL hang, finally: launchctl print froze the shim
 
 The full faulthandler dump (v1.13.12) exposed the true chain: build's

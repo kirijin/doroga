@@ -49,14 +49,16 @@ ok "plists removed"
 
 # 4. remove app files + CLI
 step "4. remove files"
-rm -f "$HOME/.local/bin/doroga" 2>/dev/null
 if [ "$PURGE" = "1" ]; then
+  rm -f "$HOME/.local/bin/doroga" 2>/dev/null
   rm -rf "$APP" "$CONFD" 2>/dev/null
   rm -f "$BAK" 2>/dev/null
-  ok "--purge: app dir + backup removed (no traces)"
+  ok "--purge: app dir + CLI + backup removed (no traces)"
 else
   rm -rf "$LOGSD" 2>/dev/null
-  ok "app dir + config kept at $APP (run with --purge to remove them)"
+  ok "app dir + config + CLI kept at $APP (same contract as the Linux
+      plain uninstall: the CLI survives so `doroga install` can re-arm;
+      run with --purge for a complete leave-no-traces)"
 fi
 echo "  uninstall complete"
 exit 0

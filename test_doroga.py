@@ -1516,6 +1516,21 @@ class TestRunEnabledGate(unittest.TestCase):
         self.assertGreater(info.file_size, 64 * 1024 * 1024,
                            "guard expression trips on a huge declared size")
 
+    def test_install_darwin_skips_systemd_litter(self):
+        """Polish pin, 2026-12-20: on macOS cmd_install must not write
+        dead systemd units into ~/.config/systemd/user (launchd owns
+        the lifecycle there); the run_enabled marker + CLI link still
+        happen."""
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        i = py.find('def cmd_install')
+        inst = py[i:py.find('\ndef cmd_', i + 10)]
+        self.assertIn("if sys.platform != 'darwin':", inst)
+        self.assertIn("launchd plists own the lifecycle", inst)
+        # the marker write is OUTSIDE the platform guard (always)
+        j = inst.find("if sys.platform != 'darwin':")
+        after = inst[j:]
+        self.assertIn("run_enabled'), 'w').close()", after)
+
     def test_installer_pins_audited_tag(self):
         """Fork A: installers must default to a PINNED audited release,
         never `latest` (the re-pointable surface)."""
