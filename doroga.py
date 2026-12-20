@@ -733,9 +733,16 @@ def cmd_sub(args):
         url = DIANA_URL
         name = 'diana'
         import urllib.request as _ur
+        import socket as _sock
         try:
             req = _ur.Request(url, headers={'User-Agent': 'doroga/1.0'})
-            body = _ur.urlopen(req, timeout=30).read(10 * 1024 * 1024)
+            # WALL-CLOCK bound: urllib's timeout is per-recv, so a
+            # trickling server can reset it forever (seen on the
+            # macos-15 runner: sub diana hung past its 120s cap).
+            # A socket-level deadline caps the whole transfer.
+            _sock.setdefaulttimeout(20)
+            body = _ur.urlopen(req, timeout=20).read(10 * 1024 * 1024)
+            _sock.setdefaulttimeout(None)
         except Exception as e:
             print("FAIL: cannot fetch the 4Diana feed:", str(e)[:100]); sys.exit(1)
         outbs, fmt = detect_and_convert(body, name)

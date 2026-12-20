@@ -1,5 +1,14 @@
 # doroga changelog
 
+## v1.13.7 — 4Diana fetch wall-clock bound (2026-12-20)
+
+`sub diana`'s urllib timeout is PER-RECV — a trickling server resets
+it forever; on the macos runner the import hung past the installer's
+120s cap (the feed was reachable — the edge just dribbled). A
+socket-level deadline now caps the WHOLE transfer at 20s; the import
+fails named and the installer continues (WARN) — a flaky feed can
+never hang an install again.
+
 ## v1.13.6 — mac install crash + CLI clobber (CI-found, both real)
 
 - B: `doroga install` crashed on macOS with FileNotFoundError on
