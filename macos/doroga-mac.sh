@@ -17,7 +17,7 @@
 # system-domain bootstrap). CI runners with passwordless sudo skip it.
 set -u
 
-TAG="${DOROGA_TAG:-v1.13.15}"        # pinned audited release (never latest)
+TAG="${DOROGA_TAG:-v1.13.16}"        # pinned audited release (never latest)
 REPO="${DOROGA_REPO:-kirijin/doroga}"
 GH="https://github.com/$REPO"
 APP="$HOME/.doroga"
@@ -195,12 +195,30 @@ make_plist() { # $1 label $2 program $3..$n argv, $L KeepAlive, $I interval
   plutil -lint "$out" >/dev/null 2>&1 || die "plist $label failed plutil -lint"
 }
 
-L=true  I=0  make_plist "com.doroga.xhttp"  "$APP/bin/xray"    "run" "-c" "$APP/xray-engine.json"
+# Engine daemons: KeepAlive ONLY when the engine config exists — a
+# configless xray/awg with RunAtLoad+KeepAlive crash-loops every 10s
+# forever (round-2 polish audit 2026-12-20; "loaded" hides the loop).
+if [ -f "$APP/xray-engine.json" ]; then
+  L=true  I=0  make_plist "com.doroga.xhttp"  "$APP/bin/xray"    "run" "-c" "$APP/xray-engine.json"
+else
+  warn "xray-engine.json absent — xhttp daemon NOT armed (provision the engine to enable it)"
+  L=false I=0  make_plist "com.doroga.xhttp"  "$APP/bin/xray"    "run" "-c" "$APP/xray-engine.json"
+fi
 L=false I=0  make_plist "com.doroga.watchdog" "$VPY" "$APP/doroga.py" "watchdog"
 L=false I=3600  make_plist "com.doroga.build" "$VPY" "$APP/doroga.py" "build"
 L=false I=21600 make_plist "com.doroga.update" "$VPY" "$APP/doroga.py" "update"
-L=true  I=0  make_plist "com.doroga.core" "$APP/bin/sing-box" "run" "-c" "$APP/config.json"
-L=true  I=0  make_plist "com.doroga.awg"   "$APP/bin/sing-box" "run" "-c" "$APP/awg-engine.json"
+if [ -f "$APP/config.json" ]; then
+  L=true  I=0  make_plist "com.doroga.core" "$APP/bin/sing-box" "run" "-c" "$APP/config.json"
+else
+  warn "config.json absent — core daemon NOT armed (build failed earlier? run: doroga build)"
+  L=false I=0  make_plist "com.doroga.core" "$APP/bin/sing-box" "run" "-c" "$APP/config.json"
+fi
+if [ -f "$APP/awg-engine.json" ]; then
+  L=true  I=0  make_plist "com.doroga.awg"   "$APP/bin/sing-box" "run" "-c" "$APP/awg-engine.json"
+else
+  warn "awg-engine.json absent — awg daemon NOT armed (provision an awg profile to enable it)"
+  L=false I=0  make_plist "com.doroga.awg"   "$APP/bin/sing-box" "run" "-c" "$APP/awg-engine.json"
+fi
 
 # root daemons under /Library/LaunchDaemons: ONE admin invocation
 sudo bash -c "
