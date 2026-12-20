@@ -1,5 +1,15 @@
 # doroga changelog
 
+## v1.13.11 — DNS-proof EVERY remote fetch (the full mac hang class)
+
+The runner's resolver intermittently blackholes getaddrinfo; urllib's
+timeout is per-recv and never covers DNS, so ANY remote fetch could
+hang forever. New shared helper `_net()` (worker-thread + wall-clock
+future + shutdown(wait=False)) now bounds EVERY DNS-exposed fetch:
+subs (fetch), rule-sets in build, RULE_ZIP + hagezi in update, and
+the latest-tag lookup (redirect-aware variant). Localhost clash-api
+calls stay raw. One code path = one bound, everywhere.
+
 ## v1.13.10 — the executor-shutdown deadlock (v1.13.9's own fix hung)
 
 v1.13.9's worker-thread cap used `with ThreadPoolExecutor`: on

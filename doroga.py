@@ -454,6 +454,28 @@ def cmd_log(n=30):
 
 # ---------------- build ----------------
 
+def _net(url, timeout=60, cap=10 * 1024 * 1024):
+    """DNS-proof remote fetch (THE mac hang class, 2026-12-20):
+    urllib's timeout is PER-RECV and does NOT cover getaddrinfo — a
+    blackholed resolver hangs urlopen forever (the macos-15 runner
+    repeated this for every github/raw.githubusercontent fetch; the
+    faulthandler dump pinned the stuck frame to DNS). The exchange
+    runs in a worker thread; the future timeout caps DNS + connect +
+    TLS + read as ONE wall-clock budget; shutdown(wait=False)
+    detaches a stuck worker (wait=True re-hangs — the v1.13.9 trap)."""
+    import concurrent.futures as _cf
+    req = urllib.request.Request(url, headers=UA)
+    _ex = _cf.ThreadPoolExecutor(max_workers=1)
+
+    def _x():
+        return urllib.request.urlopen(req, timeout=timeout).read(cap)
+
+    try:
+        return _ex.submit(_x).result(timeout=timeout + 5)
+    finally:
+        _ex.shutdown(wait=False, cancel_futures=True)
+
+
 def fetch(url, cache, timeout=60):
     # a real local PATH (user-typed at import) is read directly — the
     # universal manual import accepts files; `file://` SCHEMES stay
@@ -478,8 +500,7 @@ def fetch(url, cache, timeout=60):
         print(f"WARN: refusing non-http(s) fetch URL: {url[:60]}")
         return b''
     try:
-        resp = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout)
-        data = resp.read(10 * 1024 * 1024)  # 10MB cap
+        data = _net(url, timeout=timeout)  # DNS-proof (mac hang class)
         os.makedirs(os.path.dirname(cache), exist_ok=True)
         _tmp = f"{cache}.{os.getpid()}.tmp"
         with open(_tmp, 'wb') as f:
@@ -998,7 +1019,7 @@ def cmd_build(force=False):
         if not os.path.exists(fp) and fname in REMOTE_RULE_SETS:
             try:
                 print("fetching rule-set:", fname)
-                data = urllib.request.urlopen(urllib.request.Request(REMOTE_RULE_SETS[fname], headers=UA), timeout=90).read(10 * 1024 * 1024)  # 10MB cap
+                data = _net(REMOTE_RULE_SETS[fname], timeout=90)  # DNS-proof (mac hang class)
                 _tmp = f"{fp}.{os.getpid()}.tmp"
                 with open(_tmp, 'wb') as f:
                     f.write(data)
@@ -1276,7 +1297,7 @@ def cmd_update():
     os.makedirs(RULES, exist_ok=True)
     changed = False
     try:
-        data = urllib.request.urlopen(urllib.request.Request(RULE_ZIP, headers=UA), timeout=240).read(10 * 1024 * 1024)  # 10MB cap
+        data = _net(RULE_ZIP, timeout=240)  # DNS-proof (mac hang class)
         z = zipfile.ZipFile(io.BytesIO(data))
         for src, dst in ZIP_MAP.items():
             if src not in z.namelist():
@@ -1311,9 +1332,7 @@ def cmd_update():
     }
     for name, dst in hagezi_map.items():
         try:
-            new = urllib.request.urlopen(urllib.request.Request(
-                f"https://raw.githubusercontent.com/razaxq/dns-blocklists-sing-box/rule-set/{name}.srs",
-                headers=UA), timeout=90).read()
+            new = _net(f"https://raw.githubusercontent.com/razaxq/dns-blocklists-sing-box/rule-set/{name}.srs", timeout=90)
             path = os.path.join(RULES, dst)
             oldb = open(path, 'rb').read() if os.path.exists(path) else b''
             if sha(new) != sha(oldb):
@@ -1346,9 +1365,22 @@ def cmd_update():
         return
     tag = None
     try:
-        with urllib.request.urlopen(urllib.request.Request(
-                'https://github.com/SagerNet/sing-box/releases/latest', headers=UA), timeout=40) as resp:
-            tag = resp.geturl().rsplit('/', 1)[-1]
+        # DNS-proof too (the mac hang class): worker thread + future
+        # timeout, but KEEP the final redirect URL (geturl) — _net
+        # returns bytes only, so this site gets its own bound.
+        import concurrent.futures as _cf2
+
+        def _ltag():
+            r = urllib.request.urlopen(urllib.request.Request(
+                'https://github.com/SagerNet/sing-box/releases/latest',
+                headers=UA), timeout=40)
+            return r.geturl().rsplit('/', 1)[-1]
+
+        _ex2 = _cf2.ThreadPoolExecutor(max_workers=1)
+        try:
+            tag = _ex2.submit(_ltag).result(timeout=45)
+        finally:
+            _ex2.shutdown(wait=False, cancel_futures=True)
     except Exception as e:
         print("WARN: latest tag lookup failed (keeping current core):", e)
     if not tag:
