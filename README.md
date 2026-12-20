@@ -389,6 +389,30 @@ root teardown (one sudo call), then app dir + CLI. The tarball itself
 goes last — only after everything succeeded. If the purge fails midway,
 the tarball survives at `~/doroga-config-backup-<uid>.tar.gz`.
 
+## macOS
+
+`bash <(curl -fsSL https://doroga.cache-node.online/mac)` — a native
+installer built on the frs-mac discipline:
+
+- pinned audited release + **sha256 sidecar verification for EVERY
+  artifact** (tarball, sing-box fork darwin build, xray darwin)
+- python 3.11+ discovery, venv + certifi (PEP 668 / CA-store safe)
+- gates: py_compile + the full 106-test regression suite run ON the mac
+  before anything touches launchd
+- launchd: the TUN cores (utun needs root) run as SYSTEM daemons
+  (com.doroga.core / com.doroga.awg, one admin prompt); the xhttp
+  engine + timers are gui agents. Every plist passes plutil -lint.
+- health polls after bootstrap (clash API + socks egress)
+- teardown: `bash <(curl -fsSL https://doroga.cache-node.online/mac-remove)`
+  (config backup first; --purge removes it = leave-no-traces)
+- macOS notes: zapret is Linux-only (not installed); the REALITY-direct
+  nft table is Linux-only (the fork config's route rules keep REALITY
+  flows direct on macOS).
+
+The darwin sing-box binary is the amnezia-box fork compiled from source
+(go1.26, tags with_awg,with_clash_api,with_utls,with_gvisor), arm64 +
+amd64; xray is the official darwin build, pinned, digest-verified.
+
 ## Windows
 
 Native Windows installer (PowerShell 5.1+, no admin required for the

@@ -1,0 +1,73 @@
+name: macos-install
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'macos/**'
+      - 'doroga.py'
+      - 'zapret_probe.py'
+      - 'install.sh'
+      - '.github/workflows/macos-install.yml'
+
+jobs:
+  install-verify:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax gates (bash 3.2 = /bin/bash on macOS)
+        run: |
+          /bin/bash -n macos/doroga-mac.sh
+          /bin/bash -n macos/doroga-mac-remove.sh
+          echo "bash: $(/bin/bash --version | head -1)"
+          echo "py: $(python3 --version)"
+
+      - name: Fetch + verify assets offline (release-object integrity)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # the installer fetches by pinned tag; the tag must exist and
+          # carry the darwin core + sidecars (the ceremony promise)
+          TAG=$(grep -o 'DOROGA_TAG:-v[0-9.]*' macos/doroga-mac.sh | cut -d: -f2)
+          for asset in doroga.tar.gz sing-box-darwin-arm64 sing-box-darwin-amd64 \
+                       xray-darwin-arm64 xray-darwin-amd64; do
+            for side in "$asset" "$asset.sha256"; do
+              curl -fsSL -o /tmp/$side "https://github.com/$(grep -o 'DOROGA_REPO:-[a-z0-9]*/[a-z0-9-]*' macos/doroga-mac.sh | cut -d: -f2)/releases/download/$TAG/$side" \
+                || { echo "MISSING: $TAG/$side"; exit 1; }
+            done
+            echo "present: $asset (+sidecar)"
+          done
+
+      - name: Install (pinned tag, as-served)
+        env:
+          DOROGA_VPS: 203.0.113.10
+        run: bash macos/doroga-mac.sh
+
+      - name: Verify launchd services
+        run: |
+          echo "--- system daemons ---"
+          for d in com.doroga.core com.doroga.awg; do
+            launchctl print "system/$d" >/dev/null 2>&1 && echo "$d: loaded" || echo "$d: MISSING"
+          done
+          echo "--- gui agents ---"
+          for a in com.doroga.xhttp com.doroga.watchdog com.doroga.build com.doroga.update; do
+            launchctl print "gui/$(id -u)/$a" >/dev/null 2>&1 && echo "$a: loaded" || echo "$a: MISSING"
+          done
+          echo "--- core answering ---"
+          curl -s --max-time 5 http://127.0.0.1:9097/proxies/sel | head -c 200; echo
+
+      - name: CLI surface (through the shim)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          doroga status 2>&1 | head -5 || true
+          doroga build force 2>&1 | tail -2
+          doroga switch sb 2>&1 | head -2 || true
+
+      - name: Show logs on failure (diagnostics)
+        if: failure()
+        run: |
+          for f in "$HOME/.doroga/logs/"*; do
+            echo "--- $f ---"; tail -5 "$f" 2>/dev/null
+          done

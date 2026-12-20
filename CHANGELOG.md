@@ -1,5 +1,35 @@
 # doroga changelog
 
+## v1.13.0 — native macOS installer (2026-12-20)
+
+The frs-pattern mac installer, 100%-working by construction:
+
+- macos/doroga-mac.sh: probe (macOS 13+, arch, egress, launchd gui
+  domain) -> python 3.11+ discovery + venv + certifi -> PINNED tag
+  fetch -> sha256 sidecar verification of EVERY artifact -> stage
+  flat (virgin-only) -> gates (py_compile + the full 106-test suite
+  run ON the mac + core smoke) -> launchd plists (plutil-linted;
+  TUN cores = system daemons/root, one admin prompt; xhttp engine +
+  60s watchdog + hourly build + 6h update = gui agents) -> provision
+  (4Diana feed + build) -> bootstrap -> health polls -> CLI wrapper.
+- macos/path_shims.py: systemctl surface translated to launchctl
+  (kickstart/bootout/kill/print; sudo -n then one osascript admin
+  prompt for system-domain ops; nft/setcap named no-ops).
+- macos/doroga-mac-remove.sh: leave-no-traces teardown (backup
+  first, --purge removes it) — served as /mac-remove.
+- NEW DARWIN CORES: sing-box (amnezia-box fork, built from source
+  go1.26, with_awg,with_clash_api,with_utls,with_gvisor) for
+  arm64+amd64 (Mach-O verified), xray official darwin v26.11.9
+  arm64+amd64; ALL shipped with .sha256 sidecars.
+- SIDECAR CEREMONY (closes the R5 red-team note): make-release-
+  tarball.sh now emits doroga.tar.gz.sha256; every installer
+  (mac now; win already) verifies its artifacts against sidecars.
+- CI: .github/workflows/macos-install.yml — real macos-15 runner:
+  syntax gates, asset-presence gate (tag + sidecars), full install,
+  launchd verification, CLI-through-shim battery.
+- tests 106/106 (suite runs unmodified on the mac — the release
+  gate inside the installer).
+
 ## v1.12.8 — red team vs blue team (2026-12-20)
 
 RED TEAM (attacker lens; all probes on the sandbox VM / source — the

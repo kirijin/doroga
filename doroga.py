@@ -2128,10 +2128,15 @@ def main():
         print(__doc__); sys.exit(1)
 
 # platform shim: on Windows, translate the Linux lifecycle surface to
-# scheduled tasks and no-op the root-only tools (nft/setcap). The
-# tunnel-side code (cores, configs, imports, routing logic) is identical.
+# scheduled tasks and no-op the root-only tools (nft/setcap); on macOS,
+# translate to launchd (system daemons for the TUN cores, gui agents for
+# the engines/timers). The tunnel-side code (cores, configs, imports,
+# routing logic) is identical.
 try:
-    from windows import path_shims as _ps
+    if sys.platform == 'darwin':
+        from macos import path_shims as _ps
+    else:
+        from windows import path_shims as _ps
     _ps.install(sys.modules[__name__])
 except ImportError:
     pass  # linux: no shim needed
