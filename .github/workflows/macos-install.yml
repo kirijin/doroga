@@ -45,7 +45,12 @@ jobs:
       - name: Install (pinned tag, as-served)
         env:
           DOROGA_VPS: 203.0.113.10
-        run: bash macos/doroga-mac.sh
+        run: |
+          bash macos/doroga-mac.sh || {
+            echo "=== GATE FAILURE DIAG === "
+            cd "$HOME/.doroga" 2>/dev/null && ./venv/bin/python -m unittest test_doroga 2>&1 | grep -E "^(FAIL|ERROR):|Traceback|Error:|FAILED|Ran " | head -40
+            exit 1
+          }
 
       - name: Verify launchd services
         run: |
