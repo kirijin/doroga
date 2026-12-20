@@ -1,5 +1,16 @@
 # doroga changelog
 
+## v1.13.1 — mac installer: full-surface staging (2026-12-20)
+
+The first real macos-15 CI pass found the gate failing: the stage
+step was SELECTIVE and dropped zapret-ipset + windows/doroga-win.ps1
++ the uninstaller, which the regression suite reads verbatim
+(TestInstallerSteps/TestRealityDirectSemantics file-parity pins).
+Now the ENTIRE tarball script surface is staged (root files + both
+shim trees). The suite runs clean on darwin (97 tests passed before
+the fix — the suite is platform-neutral; the shim loads correctly:
+subprocess.run = macos.path_shims).
+
 ## v1.13.0 — native macOS installer (2026-12-20)
 
 The frs-pattern mac installer, 100%-working by construction:

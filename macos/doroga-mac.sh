@@ -17,7 +17,7 @@
 # system-domain bootstrap). CI runners with passwordless sudo skip it.
 set -u
 
-TAG="${DOROGA_TAG:-v1.13.0}"        # pinned audited release (never latest)
+TAG="${DOROGA_TAG:-v1.13.1}"        # pinned audited release (never latest)
 REPO="${DOROGA_REPO:-kirijin/doroga}"
 GH="https://github.com/$REPO"
 APP="$HOME/.doroga"
@@ -126,12 +126,16 @@ fetch_verify "xray-darwin-$ARCH" "$TMP/xray"
 # ---- 5. stage flat (virgin-only: never clobber live configs/secrets)
 step "5. stage"
 mkdir -p "$APP/bin" "$APP/libs" "$LOGSD" "$CONFD" "$APP/windows" "$APP/macos"
-for f in doroga.py zapret_probe.py root-setup.sh install.sh test_doroga.py \
-         make-release-tarball.sh zapret.service doroga-reality-direct.service; do
-  [ -f "$TMP/$f" ] && cp "$TMP/$f" "$APP/$f" 2>/dev/null || true
+# the full script surface of the tarball: scripts at the root + the
+# windows/ and macos/ shim trees (the regression suite reads several
+# of these verbatim — a selective stage broke test_readme/unit parity
+# gates on the first CI pass; found 2026-12-20 on the macos-15 runner)
+for f in "$TMP"/*.py "$TMP"/*.sh "$TMP"/*.service "$TMP"/*.md "$TMP"/*.ps1 \
+         "$TMP"/LICENSE "$TMP"/CHANGELOG.md "$TMP"/zapret-ipset "$TMP"/*.srs; do
+  [ -f "$f" ] && cp "$f" "$APP/" 2>/dev/null || true
 done
-cp "$TMP/windows/path_shims.py" "$APP/windows/" 2>/dev/null || true
-cp "$TMP/macos/path_shims.py" "$APP/macos/" 2>/dev/null || true
+cp -R "$TMP/windows/." "$APP/windows/" 2>/dev/null || true
+cp -R "$TMP/macos/." "$APP/macos/" 2>/dev/null || true
 # binaries: replace atomically (a running core keeps the old inode)
 for src in "$TMP/sing-box" "$TMP/xray"; do
   base="$(basename "$src")"
