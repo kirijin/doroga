@@ -1,5 +1,14 @@
 # doroga changelog
 
+## v1.13.10 — the executor-shutdown deadlock (v1.13.9's own fix hung)
+
+v1.13.9's worker-thread cap used `with ThreadPoolExecutor`: on
+timeout the context manager's shutdown(wait=True) BLOCKS forever on
+the DNS-stuck worker — reproducing the exact hang it was built to
+kill (rc=134 again on the runner). Now shutdown(wait=False,
+cancel_futures=True) detaches the stuck thread and the process
+exits named. This closes the last provision stall for real.
+
 ## v1.13.9 — 4Diana fetch: DNS-proof wall-clock cap (2026-12-20)
 
 The faulthandler dump (v1.13.8) pinned the stall to module-level

@@ -746,13 +746,19 @@ def cmd_sub(args):
         try:
             req = _ur.Request(url, headers={'User-Agent': 'doroga/1.0'})
             _sock.setdefaulttimeout(20)
-            with _cf.ThreadPoolExecutor(max_workers=1) as _ex:
+            _ex = _cf.ThreadPoolExecutor(max_workers=1)
+            try:
                 _fut = _ex.submit(_fetch_feed)
                 try:
                     body = _fut.result(timeout=25)
                 except _cf.TimeoutError:
                     print("FAIL: 4Diana feed fetch timed out (DNS/TLS wall-clock 25s)");
                     sys.exit(1)
+            finally:
+                # shutdown(wait=True) would BLOCK forever on the
+                # DNS-stuck worker (the exact hang we're fixing) —
+                # detach it and let the process exit.
+                _ex.shutdown(wait=False, cancel_futures=True)
             _sock.setdefaulttimeout(None)
         except Exception as e:
             print("FAIL: cannot fetch the 4Diana feed:", str(e)[:100]); sys.exit(1)
