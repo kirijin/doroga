@@ -17,7 +17,7 @@
 # system-domain bootstrap). CI runners with passwordless sudo skip it.
 set -u
 
-TAG="${DOROGA_TAG:-v1.13.7}"        # pinned audited release (never latest)
+TAG="${DOROGA_TAG:-v1.13.8}"        # pinned audited release (never latest)
 REPO="${DOROGA_REPO:-kirijin/doroga}"
 GH="https://github.com/$REPO"
 APP="$HOME/.doroga"
@@ -217,21 +217,21 @@ ok "plists linted + daemons staged"
 step "8. provision + launch"
 export PATH="$VENV/bin:$PATH" SSL_CERT_FILE="$CERT"
 P() { # run the command with a hard timeout, log it, print the tail on
-  # fail. NO GNU timeout on macOS — portable watchdog pattern:
-  # background the command, background a killer, wait on the command.
-  # PYTHONUNBUFFERED so the tail shows WHERE a hang sits.
+  # fail. NO GNU timeout on macOS — portable watchdog pattern.
+  # The kill is SIGABRT first (python's faulthandler dumps the stack
+  # into the log = the hang's exact line), SIGKILL after 2s.
   local secs="$1"; shift
   echo "  -- $*  (timeout ${secs}s)"
-  PYTHONUNBUFFERED=1 "$@" >"$LOGSD/provision.log" 2>&1 &
+  PYTHONUNBUFFERED=1 PYTHONFAULTHANDLER=1 "$@" >"$LOGSD/provision.log" 2>&1 &
   local pid=$!
-  ( sleep "$secs"; kill "$pid" 2>/dev/null ) &
+  ( sleep "$secs"; kill -ABRT "$pid" 2>/dev/null; sleep 2; kill -KILL "$pid" 2>/dev/null ) &
   local wpid=$!
-  wait "$pid"
-  local rc=$?
+  local rc
+  wait "$pid"; rc=$?
   kill "$wpid" 2>/dev/null
   if [ "$rc" != "0" ]; then
     echo "  WARN: $* rc=$rc (tail:)"
-    tail -3 "$LOGSD/provision.log" 2>/dev/null
+    tail -12 "$LOGSD/provision.log" 2>/dev/null
     return 1
   fi
 }

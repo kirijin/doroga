@@ -1,5 +1,13 @@
 # doroga changelog
 
+## v1.13.8 — provision watchdog: faulthandler stack dump (2026-12-20)
+
+The sub diana stall inside P() survived the 20s socket bound and the
+unbuffered log stayed empty — the hang's line was invisible. The
+watchdog now SIGABRTs the command first: python's faulthandler
+(PYTHONFAULTHANDLER=1) dumps the exact stack into provision.log
+before the SIGKILL. One CI run on the new tag pins the stall's line.
+
 ## v1.13.7 — 4Diana fetch wall-clock bound (2026-12-20)
 
 `sub diana`'s urllib timeout is PER-RECV — a trickling server resets
