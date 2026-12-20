@@ -17,7 +17,7 @@
 # system-domain bootstrap). CI runners with passwordless sudo skip it.
 set -u
 
-TAG="${DOROGA_TAG:-v1.13.4}"        # pinned audited release (never latest)
+TAG="${DOROGA_TAG:-v1.13.5}"        # pinned audited release (never latest)
 REPO="${DOROGA_REPO:-kirijin/doroga}"
 GH="https://github.com/$REPO"
 APP="$HOME/.doroga"
@@ -216,11 +216,23 @@ ok "plists linted + daemons staged"
 #      the whole macos-15 CI run to its 40-min cap on 2026-12-20).
 step "8. provision + launch"
 export PATH="$VENV/bin:$PATH" SSL_CERT_FILE="$CERT"
-P() { # run the command with a hard timeout, log it, print the tail on fail
+P() { # run the command with a hard timeout, log it, print the tail on
+  # fail. NO GNU timeout on macOS — portable watchdog pattern:
+  # background the command, background a killer, wait on the command.
   local secs="$1"; shift
   echo "  -- $*  (timeout ${secs}s)"
-  timeout "$secs" "$@" >"$LOGSD/provision.log" 2>&1 \
-    || { echo "  WARN: $* (tail:)"; tail -3 "$LOGSD/provision.log" 2>/dev/null; return 1; }
+  "$@" >"$LOGSD/provision.log" 2>&1 &
+  local pid=$!
+  ( sleep "$secs"; kill "$pid" 2>/dev/null ) &
+  local wpid=$!
+  wait "$pid"
+  local rc=$?
+  kill "$wpid" 2>/dev/null
+  if [ "$rc" != "0" ]; then
+    echo "  WARN: $* rc=$rc (tail:)"
+    tail -3 "$LOGSD/provision.log" 2>/dev/null
+    return 1
+  fi
 }
 P 120 "$VPY" "$APP/doroga.py" sub diana \
   || warn "4Diana feed import failed (manual: doroga sub add <link>)"

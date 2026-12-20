@@ -1,5 +1,14 @@
 # doroga changelog
 
+## v1.13.5 — portable provision watchdog (macOS has no GNU timeout)
+
+v1.13.4 wrapped every provision subcommand in GNU `timeout`, which
+DOES NOT EXIST on stock macOS — every step failed instantly with an
+empty log (provision silently skipped, core got no config). The P()
+helper now uses a portable background-sleep-kill watchdog (bash
+3.2-safe), prints the failing tail with rc, and keeps the hard bound
+against the 4Diana-fetch stall that hung v1.13.3's CI run to its cap.
+
 ## v1.13.4 — provision hard-timeouts (macos CI hang, found 2026-12-20)
 
 The v1.13.3 macos-install run stalled inside step 8 (provision +
