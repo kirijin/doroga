@@ -9,18 +9,23 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install, then time each provision command separately
+      - name: Install, then probe the diana path with unbuffered output
         run: |
           bash macos/doroga-mac.sh || true
-          export PATH="$HOME/.doroga/venv/bin:$PATH"
-          CERT="$HOME/.doroga/venv/lib/python3.15/site-packages/certifi/cacert.pem"
-          export SSL_CERT_FILE="$CERT" DOROGA_VPS=203.0.113.10
-          D() { echo "--- CMD: $* ---"; timeout 90 "$@" >/tmp/cmd.out 2>&1; echo "rc=$? (elapsed $SECONDS)"; tail -3 /tmp/cmd.out; }
-          D "$HOME/.doroga/venv/bin/python" "$HOME/.doroga/doroga.py" sub diana
-          D "$HOME/.doroga/venv/bin/python" "$HOME/.doroga/doroga.py" build force
-          D "$HOME/.doroga/venv/bin/python" "$HOME/.doroga/doroga.py" install
-          echo "--- bootstrap test ---"
-          timeout 30 launchctl bootstrap "gui/$(id -u)" "$HOME/.config/doroga/com.doroga.xhttp.plist"; echo "bootstrap rc=$?"
-          timeout 30 sudo launchctl bootstrap system /Library/LaunchDaemons/com.doroga.core.plist; echo "bootstrap system rc=$?"
-          echo "=== config check ==="
-          cd "$HOME/.doroga" && timeout 30 ./bin/sing-box check -c config.json 2>&1 | head -3; echo "check rc=$?"
+          export PATH="$HOME/.doroga/venv/bin:$PATH" PYTHONUNBUFFERED=1
+          export SSL_CERT_FILE="$HOME/.doroga/venv/lib/python3.15/site-packages/certifi/cacert.pem" DOROGA_VPS=203.0.113.10
+          echo "--- curl the feed directly (20s cap) ---"
+          curl -sv --max-time 20 "https://raw.githubusercontent.com/EEvanescence/4Diana/main/Singbox.json" -o /tmp/feed.json 2>&1 | tail -5
+          echo "feed bytes: $(stat -c %s /tmp/feed.json 2>/dev/null || echo FAILED)"
+          echo "--- sub diana unbuffered, 90s cap ---"
+          "$HOME/.doroga/venv/bin/python" -u "$HOME/.doroga/doroga.py" sub diana >/tmp/diana.log 2>&1 &
+          DPID=$!
+          ( sleep 90; kill "$DPID" 2>/dev/null ) &
+          wait "$DPID"; echo "diana rc=$?"
+          echo "--- diana log ---"; tail -15 /tmp/diana.log
+          echo "--- install unbuffered, 60s cap ---"
+          "$HOME/.doroga/venv/bin/python" -u "$HOME/.doroga/doroga.py" install >/tmp/inst.log 2>&1 &
+          IPID=$!
+          ( sleep 60; kill "$IPID" 2>/dev/null ) &
+          wait "$IPID"; echo "install rc=$?"
+          echo "--- install log ---"; tail -10 /tmp/inst.log
