@@ -33,14 +33,26 @@ jobs:
           TAG=$(awk -F'{' '/^TAG=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' macos/doroga-mac.sh)
           REPO_N=$(awk -F'{' '/^REPO=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' macos/doroga-mac.sh)
           echo "TAG=$TAG REPO=$REPO_N"
-          for asset in doroga.tar.gz sing-box-darwin-arm64 sing-box-darwin-amd64 \
-                       xray-darwin-arm64 xray-darwin-amd64; do
-            for side in "$asset" "$asset.sha256"; do
-              curl -fsSL -o /tmp/$side "https://github.com/$REPO_N/releases/download/$TAG/$side" \
-                || { echo "MISSING: $TAG/$side"; exit 1; }
+          # release assets can lag the push by seconds (seen every
+          # release: the push-triggered run 404s on the fresh tag) —
+          # retry the whole gate a few times
+          attempt=0
+          until [ "$attempt" -ge 4 ]; do
+            attempt=$((attempt + 1))
+            miss=""
+            for asset in doroga.tar.gz sing-box-darwin-arm64 sing-box-darwin-amd64 \
+                         xray-darwin-arm64 xray-darwin-amd64; do
+              for side in "$asset" "$asset.sha256"; do
+                curl -fsSL -o /tmp/$side "https://github.com/$REPO_N/releases/download/$TAG/$side" \
+                  || miss="$miss $TAG/$side"
+              done
             done
-            echo "present: $asset (+sidecar)"
+            [ -z "$miss" ] && break
+            echo "attempt $attempt: missing:$miss — assets still propagating; retrying"
+            sleep 15
           done
+          [ -n "$miss" ] && { echo "MISSING: $miss"; exit 1; }
+          echo "all assets present (+sidecars)"
 
       - name: Install (pinned tag, as-served)
         env:
