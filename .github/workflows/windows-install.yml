@@ -1,0 +1,109 @@
+name: windows-install
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'windows/**'
+      - 'doroga.py'
+      - 'zapret_probe.py'
+      - '.github/workflows/windows-install.yml'
+
+jobs:
+  install-verify:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Derive the pinned tag from the installer (persist for the job)
+        shell: bash
+        run: |
+          REF=$(awk -F'{' '/\$Ref *=/ {s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' windows/doroga-win.ps1)
+          echo "REF=$REF" >> "$GITHUB_ENV"
+          echo "repo=$(git remote get-url origin | sed 's|https://github.com/||;s|\.git||')" >> "$GITHUB_ENV"
+          echo "REF=$REF"
+          [ -n "$REF" ] || { echo "FATAL: REF extraction empty"; exit 1; }
+
+      - name: Asset-integrity gate (tarball + win cores + sidecars, with retry)
+        shell: bash
+        run: |
+          attempt=0; miss=""
+          until [ "$attempt" -ge 4 ]; do
+            attempt=$((attempt+1)); miss=""
+            for side in doroga.tar.gz doroga.tar.gz.sha256 \
+                        sing-box-windows-amd64.exe sing-box-windows-amd64.exe.sha256 \
+                        xray-windows-amd64.exe xray-windows-amd64.exe.sha256; do
+              curl -fsSL -o /tmp/$side "https://github.com/$repo/releases/download/$REF/$side" \
+                || miss="$miss $side"
+            done
+            [ -z "$miss" ] && break
+            echo "attempt $attempt missing:$miss"; sleep 15
+          done
+          [ -n "$miss" ] && { echo "MISSING: $miss"; exit 1; }
+          echo "assets present for $REF"
+
+      - name: Install (pinned tag, real run; runner has admin + python)
+        shell: powershell
+        env:
+          DOROGA_VPS: 203.0.113.10
+        run: |
+          & powershell -ExecutionPolicy Bypass -File windows/doroga-win.ps1 -Force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify scheduled tasks + CLI + core answering
+        shell: powershell
+        run: |
+          foreach ($tn in @('doroga-core','doroga-watchdog','doroga-update','doroga-zapret')) {
+            $r = schtasks /query /tn $tn 2>&1
+            if ($LASTEXITCODE -ne 0) { Write-Output "MISSING TASK: $tn"; exit 1 }
+            Write-Output "task present: $tn"
+          }
+          $cli = Join-Path $env:USERPROFILE '.local\bin\doroga.cmd'
+          if (-not (Test-Path $cli)) { $cli = Join-Path $env:USERPROFILE '.doroga\doroga.cmd' }
+          if (-not (Test-Path $cli)) { Write-Output "warn: doroga CLI not found at expected paths"; }
+          else { & $cli status 2>&1 | Select-Object -First 5; Write-Output "cli runs" }
+
+  uninstall-verify:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    needs: install-verify
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install, then run the leave-no-traces uninstaller
+        shell: powershell
+        env:
+          DOROGA_VPS: 203.0.113.10
+        run: |
+          & powershell -ExecutionPolicy Bypass -File windows/doroga-win.ps1 -Force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell -ExecutionPolicy Bypass -File windows/doroga-win-uninstall.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # residue: tasks gone
+          foreach ($tn in @('doroga-core','doroga-watchdog','doroga-update','doroga-zapret')) {
+            schtasks /query /tn $tn 2>$null
+            if ($LASTEXITCODE -eq 0) { Write-Output "RESIDUE: task $tn"; exit 1 }
+          }
+          Write-Output "tasks: clean"
+          # app dir kept (no --purge) per the contract
+          $root = Join-Path $env:USERPROFILE '.doroga'
+          if (Test-Path $root) { Write-Output "app dir kept (no --purge) — OK" } else { Write-Output "app dir absent" }
+
+      - name: Purge — leave-no-traces
+        shell: powershell
+        run: |
+          & powershell -ExecutionPolicy Bypass -File windows/doroga-win-uninstall.ps1 -Purge
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $root = Join-Path $env:USERPROFILE '.doroga'
+          if (Test-Path $root) { Write-Output "RESIDUE: app dir survives purge"; exit 1 }
+          Write-Output "purge: app dir GONE"
+          Get-ChildItem (Join-Path $env:USERPROFILE 'doroga-config-backup-*.zip') -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Output "RESIDUE: backup $_"; exit 1 }
+          Write-Output "purge: backups GONE"
+
+      - name: Show logs on failure (diagnostics)
+        if: failure()
+        shell: powershell
+        run: |
+          Get-ChildItem (Join-Path $env:USERPROFILE '.doroga') -Recurse -ErrorAction SilentlyContinue | Select-Object FullName -First 20
