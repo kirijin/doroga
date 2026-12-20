@@ -1628,12 +1628,19 @@ class TestRevertUndoMechanics(unittest.TestCase):
         doroga.UNIT_DIR = os.path.join(d, '.config', 'systemd', 'user')
         os.makedirs(doroga.UNIT_DIR, exist_ok=True)
         doroga.REMOTE_RULE_SETS = {}
-        os.environ['HOME'] = d
         import glob as _g, shutil as _sh
-        for c in _g.glob('/home/*/.doroga/bin/sing-box'):
-            _sh.copy2(c, doroga.BIN)
-            os.chmod(doroga.BIN, 0o755)
-            break
+        # resolve the REAL core BEFORE the HOME swap (expanduser would
+        # land in the temp dir after it; found on the macos-15 runner)
+        real_core = [c for c in ([os.path.expanduser('~/.doroga/bin/sing-box')]
+                                 + _g.glob('/home/*/.doroga/bin/sing-box')
+                                 + _g.glob('/Users/*/.doroga/bin/sing-box'))
+                     if os.path.exists(c)]
+        os.environ['HOME'] = d
+        for c in real_core[:1]:
+            if os.path.exists(c):
+                _sh.copy2(c, doroga.BIN)
+                os.chmod(doroga.BIN, 0o755)
+                break
         try:
             yield d
         finally:
