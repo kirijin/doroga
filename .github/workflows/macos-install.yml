@@ -30,8 +30,8 @@ jobs:
         run: |
           # the installer fetches by pinned tag; the tag must exist and
           # carry the darwin core + sidecars (the ceremony promise)
-          TAG=$(sed -n 's/.*DOROGA_TAG:-\([^"}]\+\)}.*/\1/p' macos/doroga-mac.sh | head -1)
-          REPO_N=$(sed -n 's/.*DOROGA_REPO:-\([^"}]\+\)}.*/\1/p' macos/doroga-mac.sh | head -1)
+          TAG=$(awk -F'{' '/^TAG=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' macos/doroga-mac.sh)
+          REPO_N=$(awk -F'{' '/^REPO=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' macos/doroga-mac.sh)
           echo "TAG=$TAG REPO=$REPO_N"
           for asset in doroga.tar.gz sing-box-darwin-arm64 sing-box-darwin-amd64 \
                        xray-darwin-arm64 xray-darwin-amd64; do
