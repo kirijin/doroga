@@ -9,12 +9,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Run the suite with the darwin shim loaded
+      - name: Mimic the installer stage, then run the suite verbose
         run: |
-          mkdir -p ~/.doroga
-          cp -r windows macos /tmp/ 2>/dev/null || true
-          cp doroga.py zapret_probe.py test_doroga.py ~/.doroga/
-          python3 -m venv ~/.doroga/venv
-          export PATH="$HOME/.doroga/venv/bin:$PATH"
-          cd ~/.doroga
-          python3 -m unittest test_doroga 2>&1 | tail -30
+          bash macos/doroga-mac.sh || true
+          echo "=== SUITE VERBOSE ==="
+          cd "$HOME/.doroga"
+          ./venv/bin/python -m unittest test_doroga 2>&1 | grep -E "^(FAIL|ERROR|ok:|FAIL:|ERROR:|====|Ran |OK|FAILED)" | head -60
+      - name: Show shim load state
+        run: |
+          python3 scripts/mac-shim-probe.py 2>&1 | head -8
+      - name: Show logs on failure (diagnostics)
+        if: failure()
+        run: |
+          for f in "$HOME/.doroga/logs/"*; do
+            echo "--- $f ---"; tail -5 "$f" 2>/dev/null
+          done
