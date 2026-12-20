@@ -33,9 +33,20 @@ jobs:
           TAG=$(awk -F'{' '/^TAG=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' macos/doroga-mac.sh)
           REPO_N=$(awk -F'{' '/^REPO=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' macos/doroga-mac.sh)
           echo "TAG=$TAG REPO=$REPO_N"
+          # never pass with an empty TAG (pass-by-weakness guard)
+          if [ -z "$TAG" ] || [ -z "$REPO_N" ]; then
+            echo "FATAL: TAG/REPO extraction returned empty"; exit 1
+          fi
           # release assets can lag the push by seconds (seen every
           # release: the push-triggered run 404s on the fresh tag) —
           # retry the whole gate a few times
+          # persist the tag/repo to the WHOLE job: every `run:` is a
+          # fresh shell — steps must not re-derive or reference locals
+          # set elsewhere (found 2026-12-20: the parity step "passed"
+          # with an EMPTY $TAG because grep matched any pin, and the
+          # both-arch fetch 404'd on /releases/download//...)
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "REPO_N=$REPO_N" >> "$GITHUB_ENV"
           attempt=0
           until [ "$attempt" -ge 4 ]; do
             attempt=$((attempt + 1))
