@@ -19,7 +19,7 @@ jobs:
       - name: Derive the pinned tag from the installer (persist for the job)
         shell: bash
         run: |
-          REF=$(awk -F'{' '/\$Ref *=/ {s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' windows/doroga-win.ps1)
+          REF=$(sed -n "s/.*else { '\(v[0-9.]*\)' }.*/\1/p" windows/doroga-win.ps1 | head -1)
           echo "REF=$REF" >> "$GITHUB_ENV"
           echo "repo=$(git remote get-url origin | sed 's|https://github.com/||;s|\.git||')" >> "$GITHUB_ENV"
           echo "REF=$REF"
