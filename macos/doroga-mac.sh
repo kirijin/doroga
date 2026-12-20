@@ -17,7 +17,7 @@
 # system-domain bootstrap). CI runners with passwordless sudo skip it.
 set -u
 
-TAG="${DOROGA_TAG:-v1.13.3}"        # pinned audited release (never latest)
+TAG="${DOROGA_TAG:-v1.13.4}"        # pinned audited release (never latest)
 REPO="${DOROGA_REPO:-kirijin/doroga}"
 GH="https://github.com/$REPO"
 APP="$HOME/.doroga"
@@ -211,13 +211,23 @@ sudo bash -c "
 ok "plists linted + daemons staged"
 
 # ---- 8. provision (4Diana bundled feed), marker, bootstrap, start
+#      EVERY subcommand is hard-time-bounded: a network stall must
+#      never hang the installer (found: the provision block stalled
+#      the whole macos-15 CI run to its 40-min cap on 2026-12-20).
 step "8. provision + launch"
 export PATH="$VENV/bin:$PATH" SSL_CERT_FILE="$CERT"
-"$VPY" "$APP/doroga.py" sub diana >/dev/null 2>&1 || warn "4Diana feed import failed (manual: doroga sub add <link>)"
-"$VPY" "$APP/doroga.py" build force >/dev/null 2>&1 || warn "build failed (run: doroga build)"
-# install = the cut: sets run_enabled so builds/updates may restart the
-# cores; on mac the systemctl surface is launchd via the shim.
-"$VPY" "$APP/doroga.py" install >/dev/null 2>&1 || warn "doroga install failed (run it manually)"
+P() { # run the command with a hard timeout, log it, print the tail on fail
+  local secs="$1"; shift
+  echo "  -- $*  (timeout ${secs}s)"
+  timeout "$secs" "$@" >"$LOGSD/provision.log" 2>&1 \
+    || { echo "  WARN: $* (tail:)"; tail -3 "$LOGSD/provision.log" 2>/dev/null; return 1; }
+}
+P 120 "$VPY" "$APP/doroga.py" sub diana \
+  || warn "4Diana feed import failed (manual: doroga sub add <link>)"
+P 120 "$VPY" "$APP/doroga.py" build force \
+  || warn "build failed (run: doroga build; tail above)"
+P 60  "$VPY" "$APP/doroga.py" install \
+  || warn "doroga install failed (run it manually)"
 
 # gui agents
 for a in com.doroga.xhttp com.doroga.watchdog com.doroga.build com.doroga.update; do

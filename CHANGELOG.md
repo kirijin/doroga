@@ -1,5 +1,14 @@
 # doroga changelog
 
+## v1.13.4 — provision hard-timeouts (macos CI hang, found 2026-12-20)
+
+The v1.13.3 macos-install run stalled inside step 8 (provision +
+launch) until the 40-min runner cap cancelled it. The installer
+now wraps EVERY provision subcommand (sub diana / build / install)
+in a hard timeout (120s/120s/60s) with output teed to
+logs/provision.log and the tail printed on failure — a network
+stall can no longer hang the installer.
+
 ## v1.13.3 — feed-duplicate-tag FATAL (found by the macos CI; affects
 ## Linux too) (2026-12-20)
 
