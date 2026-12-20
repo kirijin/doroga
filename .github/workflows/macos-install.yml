@@ -94,6 +94,23 @@ jobs:
           [ "$fail" = "1" ] && exit 1
           echo "served endpoints pin $TAG (or unfetchable-blocked)"
 
+      - name: Windows scripts parse gate (best-effort — pwsh may be absent
+          on a stock runner; the uninstaller changed in v1.13.15)
+        run: |
+          if command -v pwsh >/dev/null 2>&1; then
+            pwsh -NoProfile -Command '
+              $t = $null; $e = $null
+              [System.Management.Automation.Language.Parser]::ParseFile("windows/doroga-win.ps1", [ref]$t, [ref]$e) | Out-Null
+              if ($e.Count) { $e | ForEach-Object { Write-Output ("win.ps1: " + $_.Message) }; exit 1 }
+              Write-Output "win.ps1: PARSE OK"
+              [System.Management.Automation.Language.Parser]::ParseFile("windows/doroga-win-uninstall.ps1", [ref]$t, [ref]$e) | Out-Null
+              if ($e.Count) { $e | ForEach-Object { Write-Output ("uninstall.ps1: " + $_.Message) }; exit 1 }
+              Write-Output "uninstall.ps1: PARSE OK"
+            '
+          else
+            echo "pwsh absent — skip (parse gate runs in the dev container)"
+          fi
+
       - name: Install (pinned tag, as-served)
         env:
           DOROGA_VPS: 203.0.113.10

@@ -201,7 +201,7 @@ make_plist() { # $1 label $2 program $3..$n argv, $L KeepAlive, $I interval
 if [ -f "$APP/xray-engine.json" ]; then
   L=true  I=0  make_plist "com.doroga.xhttp"  "$APP/bin/xray"    "run" "-c" "$APP/xray-engine.json"
 else
-  warn "xray-engine.json absent — xhttp daemon NOT armed (provision the engine to enable it)"
+  warn "xray-engine.json absent — xhttp KeepAlive OFF until the engine is provisioned (single-shot start)"
   L=false I=0  make_plist "com.doroga.xhttp"  "$APP/bin/xray"    "run" "-c" "$APP/xray-engine.json"
 fi
 L=false I=0  make_plist "com.doroga.watchdog" "$VPY" "$APP/doroga.py" "watchdog"
@@ -210,13 +210,13 @@ L=false I=21600 make_plist "com.doroga.update" "$VPY" "$APP/doroga.py" "update"
 if [ -f "$APP/config.json" ]; then
   L=true  I=0  make_plist "com.doroga.core" "$APP/bin/sing-box" "run" "-c" "$APP/config.json"
 else
-  warn "config.json absent — core daemon NOT armed (build failed earlier? run: doroga build)"
+  warn "config.json absent — core KeepAlive OFF until build succeeds (single-shot start)"
   L=false I=0  make_plist "com.doroga.core" "$APP/bin/sing-box" "run" "-c" "$APP/config.json"
 fi
 if [ -f "$APP/awg-engine.json" ]; then
   L=true  I=0  make_plist "com.doroga.awg"   "$APP/bin/sing-box" "run" "-c" "$APP/awg-engine.json"
 else
-  warn "awg-engine.json absent — awg daemon NOT armed (provision an awg profile to enable it)"
+  warn "awg-engine.json absent — awg KeepAlive OFF until an awg profile is provisioned (single-shot start)"
   L=false I=0  make_plist "com.doroga.awg"   "$APP/bin/sing-box" "run" "-c" "$APP/awg-engine.json"
 fi
 
