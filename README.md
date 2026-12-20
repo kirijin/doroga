@@ -397,11 +397,14 @@ installer built on the frs-mac discipline:
 - pinned audited release + **sha256 sidecar verification for EVERY
   artifact** (tarball, sing-box fork darwin build, xray darwin)
 - python 3.11+ discovery, venv + certifi (PEP 668 / CA-store safe)
-- gates: py_compile + the full 106-test regression suite run ON the mac
+- gates: py_compile + the full 108-test regression suite run ON the mac
   before anything touches launchd
 - launchd: the TUN cores (utun needs root) run as SYSTEM daemons
   (com.doroga.core / com.doroga.awg, one admin prompt); the xhttp
   engine + timers are gui agents. Every plist passes plutil -lint.
+  Engine daemons arm KeepAlive only when their config file exists
+  (a configless daemon would crash-loop launchd's restart throttle);
+  a missing engine config is a WARN, not a half-dead service.
 - health polls after bootstrap (clash API + socks egress)
 - teardown: `bash <(curl -fsSL https://doroga.cache-node.online/mac-remove)`
   (config backup first; --purge removes it = leave-no-traces)
@@ -446,7 +449,7 @@ The regression suite is self-contained (no network, no root):
 python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
 ```
 
-99 tests cover the URI/converter pipeline, universal import (paths,
+108 tests cover the URI/converter pipeline, universal import (paths,
 protocol links, markdown, awg profiles), tier building, and atomic
 writes. A separate group covers the reality-direct derivation (VPS
 baseline + override semantics), the fork-core wiring, and rollback
