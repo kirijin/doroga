@@ -24,6 +24,16 @@ on top, numbered actions below (switch, deep test, strategy, engines, logs).
 The default install is **sing-box + XHTTP (xray)**. AmneziaWG and zapret are
 **on-demand only** — installed explicitly, never by default.
 
+Install on Linux:
+
+```console
+curl -fsSL https://doroga.cache-node.online/install.sh | sh
+```
+
+The installer pins an audited release tag. Set `DOROGA_TAG=latest` to override.
+The bare-domain form `curl -fsSL doroga.cache-node.online | sh` serves the
+same script.
+
 The only root matter in the default path is TUN file capabilities, one
 sudo prompt:
 
