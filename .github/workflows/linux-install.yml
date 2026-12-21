@@ -141,6 +141,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Derive the pinned tag (GITHUB_ENV does NOT cross jobs —
+          round-2's fresh-shell lesson, one level up)
+        run: |
+          TAG=$(awk -F'{' '/^TAG=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' install.sh)
+          REPO_N=$(git remote get-url origin | sed 's|https://github.com/||;s|\.git$||')
+          [ -n "$TAG" ] || { echo "FATAL: TAG extraction empty"; exit 1; }
+          echo "TAG=$TAG REPO_N=$REPO_N"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "REPO_N=$REPO_N" >> "$GITHUB_ENV"
+
       - name: Session gate (systemd user session must exist — linger on)
         run: |
           if ! systemctl --user status >/dev/null 2>&1; then
