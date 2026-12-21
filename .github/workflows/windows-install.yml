@@ -86,7 +86,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # residue: tasks gone
           foreach ($tn in @('doroga-core','doroga-watchdog','doroga-update','doroga-zapret')) {
-            schtasks /query /tn $tn 2>$null
+            # 2>&1 (merge), NOT 2>$null: under shell: powershell a native
+            # stderr line becomes a NativeCommandError record and the step
+            # dies — a SUCCESSFUL residue check (task absent, rc 1) killed
+            # the v1.13.18 run at its own green verdict
+            schtasks /query /tn $tn 2>&1 | Out-Null
             if ($LASTEXITCODE -eq 0) { Write-Output "RESIDUE: task $tn"; exit 1 }
           }
           Write-Output "tasks: clean"
