@@ -25,22 +25,26 @@ jobs:
           echo "REF=$REF"
           [ -n "$REF" ] || { echo "FATAL: REF extraction empty"; exit 1; }
 
-      - name: Asset-integrity gate (tarball + win cores + sidecars, with retry)
+      - name: Asset-integrity gate (tarball + win cores + sidecars, per-asset wait)
         shell: bash
         run: |
-          attempt=0; miss=""
-          until [ "$attempt" -ge 4 ]; do
-            attempt=$((attempt+1)); miss=""
-            for side in doroga.tar.gz doroga.tar.gz.sha256 \
-                        sing-box-windows-amd64.exe sing-box-windows-amd64.exe.sha256 \
-                        xray-windows-amd64.exe xray-windows-amd64.exe.sha256; do
-              curl -fsSL -o /tmp/$side "https://github.com/$repo/releases/download/$REF/$side" \
-                || miss="$miss $side"
+          # the release object is cut AFTER the tag push (draft -> publish
+          # window): the push-triggered run raced a 4-minute-late release
+          # and burned its 60s retry budget (v1.13.17, 2026-12-21) — wait
+          # for EACH asset up to 10 min like the mac gate does
+          fetch_asset() {
+            local i side="$1" url="$2"
+            for i in $(seq 1 30); do
+              if curl -fsSL -o "/tmp/$side" "$url"; then return 0; fi
+              echo "waiting for $side (attempt $i/30, 20s interval)"; sleep 20
             done
-            [ -z "$miss" ] && break
-            echo "attempt $attempt missing:$miss"; sleep 15
+            echo "MISSING after 10m: $REF/$side"; return 1
+          }
+          for side in doroga.tar.gz doroga.tar.gz.sha256 \
+                      sing-box-windows-amd64.exe sing-box-windows-amd64.exe.sha256 \
+                      xray-windows-amd64.exe xray-windows-amd64.exe.sha256; do
+            fetch_asset "$side" "https://github.com/$repo/releases/download/$REF/$side" || exit 1
           done
-          [ -n "$miss" ] && { echo "MISSING: $miss"; exit 1; }
           echo "assets present for $REF"
 
       - name: Install (pinned tag, real run; runner has admin + python)
