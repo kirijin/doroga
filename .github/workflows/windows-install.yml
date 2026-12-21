@@ -40,7 +40,7 @@ jobs:
         run: |
           # the release object is cut AFTER the tag push (draft -> publish
           # window): the push-triggered run raced a 4-minute-late release
-          # and burned its 60s retry budget (v1.13.17, 2026-12-21) — wait
+          # and burned its 60s retry budget (v1.13.17, 2026-12-21) - wait
           # for EACH asset up to 10 min like the mac gate does
           fetch_asset() {
             local i side="$1" url="$2"
@@ -66,7 +66,7 @@ jobs:
           )
           foreach ($p in $pairs) {
             try { Invoke-WebRequest -Uri $p.served -OutFile $env:TEMP\served.tmp -UseBasicParsing } catch {
-              Write-Output "warn: served $($p.served) unfetchable from this runner (edge bot rule) — parity not asserted"; continue
+              Write-Output "warn: served $($p.served) unfetchable from this runner (edge bot rule) - parity not asserted"; continue
             }
             $served = Get-FileHash $env:TEMP\served.tmp -Algorithm SHA256
             $tagged = Get-FileHash $p.local -Algorithm SHA256
@@ -117,7 +117,7 @@ jobs:
             # shell: powershell the bootstrap sets $ErrorActionPreference
             # = stop (any native stderr -> terminating NativeCommandError,
             # even 2>&1-merged) AND the runner appends exit $LASTEXITCODE
-            # (a green rc=1 from schtasks would fail the step) — v1.13.18
+            # (a green rc=1 from schtasks would fail the step) - v1.13.18
             # burned both traps: the residue check died at its own verdict
             $null = cmd /c "schtasks /query /tn $tn 2>nul"
             if ($LASTEXITCODE -eq 0) { Write-Output "RESIDUE: task $tn"; exit 1 }
@@ -128,7 +128,7 @@ jobs:
           $root = Join-Path $env:USERPROFILE '.doroga'
           if (Test-Path $root) { Write-Output "app dir kept (no --purge) - OK" } else { Write-Output "app dir absent" }
 
-      - name: Purge — leave-no-traces
+      - name: Purge - leave-no-traces
         shell: powershell
         run: |
           & powershell -ExecutionPolicy Bypass -File windows/doroga-win-uninstall.ps1 -Purge
