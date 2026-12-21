@@ -12,7 +12,7 @@
   is attempted, and a remaining loss surfaces in a named desktop
   notification + print with the exact command. The rollback restore is
   an atomic rename as well (copy2 onto the running exe is ETXTBSY).
-- tests 111/111.
+- tests 112/112.
 
 ## v1.13.21 — round-4 close: linux CI gate green + root-setup home hardening (2026-12-21)
 
