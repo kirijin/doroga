@@ -17,7 +17,7 @@
 # system-domain bootstrap). CI runners with passwordless sudo skip it.
 set -u
 
-TAG="${DOROGA_TAG:-v1.13.19}"        # pinned audited release (never latest)
+TAG="${DOROGA_TAG:-v1.13.20}"        # pinned audited release (never latest)
 REPO="${DOROGA_REPO:-kirijin/doroga}"
 GH="https://github.com/$REPO"
 APP="$HOME/.doroga"

@@ -11,7 +11,10 @@ REF="${1:-HEAD}"
 OUT="${2:-doroga.tar.gz}"
 cd "$(dirname "$0")"
 git archive --format=tar.gz -o "$OUT" "$REF"
-shasum -a 256 "$OUT" | awk '{print $1"  "$2}' > "$OUT.sha256"
+# the sidecar must record the BASENAME (the installer may verify with
+# sha256sum -c, and a build-machine absolute path breaks every other box
+# — found live: v1.13.19's fresh installs died on /tmp/... not existing)
+( cd "$(dirname "$OUT")" && shasum -a 256 "$(basename "$OUT")" | awk '{print $1"  "$2}' ) > "$OUT.sha256"
 n=$(tar tzf "$OUT" | grep -c pycache || true)
 echo "built $OUT from $REF ($(stat -c %s "$OUT") bytes); pycache entries: ${n:-0}"
 echo "sidecar: $OUT.sha256"

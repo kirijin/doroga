@@ -7,7 +7,7 @@ set -eu
 
 APP="$HOME/.doroga"
 REPO="${DOROGA_REPO:-https://github.com/kirijin/doroga}"
-TAG="${DOROGA_TAG:-v1.13.19}"  # pinned audited release; DOROGA_TAG overrides for testing
+TAG="${DOROGA_TAG:-v1.13.20}"  # pinned audited release; DOROGA_TAG overrides for testing
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
@@ -33,7 +33,11 @@ curl -fsSL "$URL" -o "$TMP/doroga.tar.gz" || die "download failed; check the rel
 # before extracting (a truncated download dies here, not inside tar)
 curl -fsSL "$URL.sha256" -o "$TMP/doroga.tar.gz.sha256" 2>/dev/null || true
 if [ -s "$TMP/doroga.tar.gz.sha256" ]; then
-    (cd "$TMP" && sha256sum -c doroga.tar.gz.sha256 >/dev/null) \
+    # hash-parse compare (mac/win parity) — NOT sha256sum -c: a sidecar
+    # recording a build-machine path breaks -c on every other box
+    expected=$(awk '{print $1}' "$TMP/doroga.tar.gz.sha256")
+    actual=$(sha256sum "$TMP/doroga.tar.gz" | awk '{print $1}')
+    [ "$expected" = "$actual" ] \
         || die "tarball sha256 mismatch: download corrupted or tampered"
     say "tarball sha256 verified"
 fi

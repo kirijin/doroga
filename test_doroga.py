@@ -878,8 +878,19 @@ class TestRealityDirectSemantics(unittest.TestCase):
         inst = open(os.path.join(self.src_dir, 'install.sh')).read()
         self.assertIn('release tarball is missing', inst,
                       'deploy loop must die on missing tarball files')
-        self.assertIn('sha256sum -c', inst,
-                      'artifacts must be verified from sidecars')
+        self.assertIn("awk '{print $1}'", inst,
+                      'the tarball sidecar hash must be parsed, not -c-checked')
+        # every remaining sha256sum -c must sit behind the awk -v p name
+        # rewrite (a sidecar recording a build-machine path breaks a bare
+        # -c on every other box — v1.13.19's fresh installs died there)
+        lines = inst.splitlines()
+        c_idx = [i for i, l in enumerate(lines)
+                 if 'sha256sum -c' in l and not l.strip().startswith('#')]
+        self.assertEqual(len(c_idx), 2,
+                         'only the rewritten-name -c verifies may remain')
+        for i in c_idx:
+            self.assertTrue(any('-v p' in lines[j] for j in range(max(0, i - 2), i)),
+                            'sha256sum -c must run behind the awk -v p rewrite')
         self.assertIn('sha256 mismatch', inst,
                       'binary fetch must fail loudly on a bad sha')
         self.assertEqual(inst.count('ConditionPathExists'), 2,

@@ -1,5 +1,19 @@
 # doroga changelog
 
+## v1.13.20 — round-4 hotfix: the tarball sidecar broke fresh installs (2026-12-21)
+
+- FIXED (critical, v1.13.17-19): the release tarball sidecar recorded the
+  BUILD MACHINE's absolute path (/tmp/doroga-1.13.X.tar.gz) and the Linux
+  installer verified with `sha256sum -c`, which resolves the recorded
+  path — every FRESH install since v1.13.17 died at the tarball check
+  ("No such file or directory" → mismatch). The dev box passed by
+  accident: the build artifact sat at exactly the recorded path. Now:
+  the builder records the basename, and the installer hash-parses the
+  sidecar (mac/win parity — filename-independent). Regression pins
+  assert no bare `sha256sum -c` remains and the builder emits relative
+  names.
+- tests 111/111.
+
 ## v1.13.19 — round-4: linux CI execution gate + windows re-run parity (2026-12-21)
 
 - NEW: the linux-install CI workflow — ubuntu-latest real-run: the SERVED
