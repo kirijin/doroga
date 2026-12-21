@@ -38,7 +38,8 @@ doroga switch sb      # pick a tier: sb, awg, 4diana, us, de
 doroga status         # selector, tier health, engines
 ```
 
-> [!重要] run_enabled — 谁可以启动核心
+> [!重要]
+> run_enabled — 谁可以启动核心
 > `doroga start`、`doroga tun on` 和剪切序列是唯一的
 > 将 `~/.doroga/run_enabled` 设为 `~/.doroga/run_enabled` 的操作。在它存在之前，`build`
 > 而延迟的核心更新会应用配置/二进制文件替换，但绝不会启动
