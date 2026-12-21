@@ -381,7 +381,7 @@ python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
 
 **协议**
 
-AmneziaWG 的混淆技术源自 [AmneziaVPN/AmneziaWG](https://github.com/AmneziaVPN/AmneziaWG)， ShadowTLS v3 源自 [ihciah/shadow-tls](https://github.com/ihciah/shadow-tls)，REALITY 源自 [XTLS/REALITY](https://github.com/XTLS/REALITY)。
+AmneziaWG 的混淆技术源自 [AmneziaVPN/AmneziaWG](https://github.com/AmneziaVPN/AmneziaWG)，REALITY 源自 [XTLS/REALITY](https://github.com/XTLS/REALITY)。
 
 **数据**
 

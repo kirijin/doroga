@@ -493,9 +493,8 @@ van/zapret](https://github.com/bol-van/zapret) (`nfqws`, скомпилиров�
 
 **Протоколы**
 
-Обфускация AmneziaWG взята из [AmneziaVPN/AmneziaWG](https://github.com/AmneziaVPN/AmneziaWG),
-ShadowTLS v3 — из [ihciah/shadow-tls](https://github.com/ihciah/shadow-tls), REALITY — из
-[XTLS/REALITY](https://github.com/XTLS/REALITY).
+Обфускация AmneziaWG взята из [AmneziaVPN/AmneziaWG](https://github.com/AmneziaVPN/AmneziaWG).
+REALITY — из [XTLS/REALITY](https://github.com/XTLS/REALITY).
 
 **Данные**
 

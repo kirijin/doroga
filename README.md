@@ -506,9 +506,8 @@ source).
 
 **Protocols**
 
-AmneziaWG obfuscation comes from [AmneziaVPN/AmneziaWG](https://github.com/AmneziaVPN/AmneziaWG),
-ShadowTLS v3 from [ihciah/shadow-tls](https://github.com/ihciah/shadow-tls),
-REALITY from [XTLS/REALITY](https://github.com/XTLS/REALITY).
+AmneziaWG obfuscation comes from [AmneziaVPN/AmneziaWG](https://github.com/AmneziaVPN/AmneziaWG).
+REALITY comes from [XTLS/REALITY](https://github.com/XTLS/REALITY).
 
 **Data**
 
