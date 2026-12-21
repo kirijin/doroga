@@ -18,7 +18,7 @@ strategy menu, not in config files.
 
 ## Install
 
-One command per platform. Each link detects the OS and the CPU; the
+One command per platform. Each link detects the OS and the CPU. The
 installer pins an audited release tag.
 
 Linux and macOS (amd64, arm64 — Raspberry Pi-class hosts included):
@@ -27,7 +27,7 @@ Linux and macOS (amd64, arm64 — Raspberry Pi-class hosts included):
 curl -fsSL https://doroga.cache-node.online | sh
 ```
 
-Windows (PowerShell; amd64 cores, ARM64 via x64 emulation):
+Windows (PowerShell, amd64 cores, ARM64 via x64 emulation):
 
 ```console
 irm doroga.cache-node.online | iex
@@ -157,7 +157,7 @@ doroga-xhttp.service   127.0.0.1:18396   XHTTP (xray) → VPS 8443
 
 The main core itself serves **mixed SOCKS/HTTP on 127.0.0.1:20808** and the
 Clash API on **127.0.0.1:9097** (the control plane). The three engine/core
-ports are movable via `doroga strategy port`; 9097 is fixed.
+ports are movable via `doroga strategy port`. 9097 is fixed.
 
 The engines carry **IP-only destinations**. The main core resolves every
 hostname through Quad9 DoH first — the amnezia-box fork's internal DNS
@@ -457,10 +457,10 @@ amd64. Xray is the official darwin build, pinned, digest-matched.
 
 Native Windows installer (PowerShell 5.1+, no admin required for the
 core, one UAC prompt only for the optional zapret WinDivert driver).
-Cores ship amd64-only; on ARM64 Windows they install and run via
+Cores ship amd64-only. On ARM64 Windows they install and run via
 Windows x64 emulation. From cmd.exe, use the wrapped form
-`powershell -ExecutionPolicy Bypass -Command "irm ... | iex"`;
-`/win` targets the installer directly.
+`powershell -ExecutionPolicy Bypass -Command "irm ... | iex"`.
+The path `/win` targets the installer directly.
 
 What it delivers: fork sing-box.exe (AWG-capable) + xray.exe, the full
 universal-import and tier surface, and scheduled tasks instead of

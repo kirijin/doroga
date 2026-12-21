@@ -27,8 +27,8 @@
 
 ## Установка
 
-Одна команда на платформу. Каждая ссылка определяет ОС и архитектуру;
-установщик привязывает тег проверенной версии.
+Одна команда на платформу. Каждая ссылка определяет ОС и архитектуру.
+Установщик привязывает тег проверенной версии.
 
 Linux и macOS (amd64, arm64 — включая одноплатники класса Raspberry Pi):
 
@@ -36,7 +36,7 @@ Linux и macOS (amd64, arm64 — включая одноплатники кла�
 curl -fsSL https://doroga.cache-node.online | sh
 ```
 
-Windows (PowerShell; ядра amd64, на ARM64 — через эмуляцию x64):
+Windows (PowerShell, ядра amd64, на ARM64 — через эмуляцию x64):
 
 ```console
 irm doroga.cache-node.online | iex
@@ -154,7 +154,7 @@ doroga-xhttp.service   127.0.0.1:18396   XHTTP (xray) → VPS 8443
 
 Само ядро слушает **mixed SOCKS/HTTP на 127.0.0.1:20808** и Clash API на
 **127.0.0.1:9097** (плоскость управления). Три порта движков и ядра
-переносятся через `doroga strategy port`; 9097 фиксирован.
+переносятся через `doroga strategy port`. 9097 фиксирован.
 
 Движки поддерживают **только IP-адреса назначения**. Основное ядро сначала преобразует каждое имя
 хоста через Quad9 DoH — внутренний DNS-резолвер форка amnezia-box не работает. SOCKS v4 обеспечивает
@@ -447,10 +447,10 @@ with_clash_api, with_utls, with_gvisor), arm64 + amd64. Xray — официал�
 
 Нативный установщик Windows (PowerShell 5.1+). Ядру права администратора не нужны. Одно окно
 UAC — только для опционального драйвера WinDivert от zapret. Ядра поставляются только в
-amd64; на ARM64 Windows они устанавливаются и работают через эмуляцию x64.
+amd64. На ARM64 Windows они устанавливаются и работают через эмуляцию x64.
 Из cmd.exe используйте форму-обёртку
-`powershell -ExecutionPolicy Bypass -Command "irm ... | iex"`;
-`/win` обращается к установщику напрямую.
+`powershell -ExecutionPolicy Bypass -Command "irm ... | iex"`.
+Путь `/win` обращается к установщику напрямую.
 
 Внутри: форк sing-box.exe (AWG) + xray.exe, весь универсальный импорт и уровни, а вместо юнитов
 systemd — запланированные задачи. Для DPI-слоя — Windows zapret от Flowseal (winws2.exe +
