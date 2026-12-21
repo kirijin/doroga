@@ -396,6 +396,19 @@ SWITCH_ALIASES = {'sb': 'doroga-sb', 'awg': 'doroga-awg',
                    '4diana': 'auto-diana', 'us': 'auto-us',
                    'de': 'auto-de', 'se': 'auto-se'}
 
+def _config_mutation(fn):
+    """Acquire the config lock for a mutating command. Reentrant: nested
+    calls from other wrapped commands (cmd_sub -> cmd_build) pass through
+    the process-local depth counter; cross-process serialization is the
+    real lock."""
+    def wrapper(*a, **kw):
+        with _build_lock():
+            return fn(*a, **kw)
+    wrapper.__name__ = fn.__name__
+    wrapper.__doc__ = fn.__doc__
+    return wrapper
+
+@_config_mutation
 def cmd_switch(arg):
     tier = arg if arg.startswith('auto-') else SWITCH_ALIASES.get(arg)
     if not tier:
@@ -754,6 +767,7 @@ def detect_and_convert(body, prefix):
         return [{'__awg_engine__': awg}], 'awg'
     return [], 'unknown'
 
+@_config_mutation
 def cmd_sub(args):
     """doroga sub add <url> [name] | diana | list | remove <name>
     `sub diana` imports the built-in 4Diana public feed as a named
@@ -886,11 +900,24 @@ def cmd_sub(args):
         return
 
 
+_lock_depth = 0
+
 @contextlib.contextmanager
 def _build_lock(timeout=60.0):
-    """Serialize builds: eight call sites reach cmd_build and two racing
-    processes could land the older config via os.replace. flock on unix,
-    msvcrt on Windows; both release on process death, so no stale locks."""
+    """Serialize config-mutating commands (build, sub, strategy, awg,
+    zapret, tun, switch, start/stop, install, revert): two racing
+    processes could land the older config via os.replace, and the
+    revert's copy over a mid-build config = a torn file. flock on unix,
+    msvcrt on Windows; both release on process death, so no stale locks.
+    Reentrant within the process (cmd_sub calls cmd_build nested)."""
+    global _lock_depth
+    if _lock_depth > 0:
+        _lock_depth += 1
+        try:
+            yield
+        finally:
+            _lock_depth -= 1
+        return
     path = os.path.join(APP, 'build.lock')
     fd = os.open(path, os.O_CREAT | os.O_RDWR)
     deadline = time.time() + timeout
@@ -906,11 +933,13 @@ def _build_lock(timeout=60.0):
         except OSError:
             if time.time() > deadline:
                 os.close(fd)
-                raise SystemExit('build: another build is already running (waited %ss)' % timeout)
+                raise SystemExit('build: another config-changing command is already running (waited %ss)' % timeout)
             time.sleep(0.25)
+    _lock_depth = 1
     try:
         yield
     finally:
+        _lock_depth = 0
         try:
             if os.name == 'nt':
                 import msvcrt
@@ -922,11 +951,8 @@ def _build_lock(timeout=60.0):
         finally:
             os.close(fd)
 
+@_config_mutation
 def cmd_build(force=False):
-    with _build_lock():
-        _cmd_build(force)
-
-def _cmd_build(force=False):
     os.makedirs(RULES, exist_ok=True)
     _lp = _local_ports()
     """force=True applies immediately even with a working connection (explicit user action)."""
@@ -1272,6 +1298,7 @@ def _cmd_build(force=False):
             subprocess.run(['systemctl', '--user', 'start', 'doroga.service'])
             print("tunnel dead: config applied immediately")
 
+@_config_mutation
 def cmd_revert():
     """Restore the last working config (config.json.bak is written by
     every successful build) and restart the core. The undo button for
@@ -1286,7 +1313,9 @@ def cmd_revert():
     if cur == old:
         print("config is already the backup version; nothing to do")
         return
-    shutil.copy2(bak, CONF)
+    tmp = CONF + '.revert.staged'
+    shutil.copy2(bak, tmp)
+    os.replace(tmp, CONF)
     os.chmod(CONF, 0o600)
     subprocess.run(['systemctl', '--user', 'restart', 'doroga.service'])
     print("reverted to the previous config (restarted); verify: doroga status")
@@ -1308,6 +1337,7 @@ def _atomic_write(path, payload):
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
 
+@_config_mutation
 def cmd_watchdog():
     state = {'tier': 'doroga-sb', 'ticks': 0}
     if os.path.exists(WSTATE):
@@ -1535,6 +1565,7 @@ def cmd_update():
 
 # ---------------- install / uninstall ----------------
 
+@_config_mutation
 def cmd_install():
     if not os.path.exists(CONF):
         print(f"no config at {CONF} - run: doroga build  (or re-run the installer)")
@@ -1658,6 +1689,7 @@ systemctl daemon-reload
 
 # ---------------- dispatch ----------------
 
+@_config_mutation
 def cmd_tun(arg):
     """TUN mode with full safeguards. `doroga tun on` / `doroga tun off` / `doroga tun status`."""
     flag = os.path.join(APP, 'tun_enabled')
@@ -1779,6 +1811,7 @@ def cmd_tun(arg):
     print("rollback path: doroga tun off")
 
 
+@_config_mutation
 def cmd_stop():
     """Stop the doroga core and both engines. Explicit user action only."""
     units = ['doroga.service', 'doroga-awg.service', 'doroga-xhttp.service']
@@ -1795,6 +1828,7 @@ def cmd_stop():
     print("start back:  doroga start")
 
 
+@_config_mutation
 def cmd_start():
     """Start the doroga core and both engines (AWG, XHTTP). An explicit
     start also marks doroga run-enabled (builds/updates auto-start from
@@ -1812,6 +1846,7 @@ def cmd_start():
     cmd_status()
 
 
+@_config_mutation
 def cmd_strategy(args):
     """Per-protocol manipulation: doroga strategy <protocol> <param> [values...]
     zapret:   list | set <preset>           (presets: default|fake|disorder|split|ttl)
@@ -2002,6 +2037,7 @@ def cmd_strategy(args):
     print("unknown protocol:", proto, "| known: zapret reality awg port mux"); sys.exit(1)
 
 
+@_config_mutation
 def cmd_restart():
     """Restart core + engines (doroga restart). Exits non-zero if the
     core fails to come back (a failed restart must be a failed CLI)."""
@@ -2022,6 +2058,7 @@ def cmd_restart():
         sys.exit(1)
     print("probe:", probe(8) or "FAILED")
 
+@_config_mutation
 def cmd_zapret(args):
     """zapret lifecycle (strictly manual; root-setup.sh --zapret installs it).
     doroga zapret status|probe|install|on|off  (probe = strategy auto-detect)"""
@@ -2103,6 +2140,7 @@ def cmd_reality_direct(args):
     print("usage: doroga reality-direct status|install|remove|refresh"); sys.exit(1)
 
 
+@_config_mutation
 def cmd_awg(args):
     """AWG engine lifecycle (on-demand; not part of the default install).
     doroga awg status|install|on|off"""

@@ -74,6 +74,12 @@ jobs:
             Write-Output "served == tagged $($p.local) (hash parity)"
           }
 
+      - name: Hermetic suite (from the checkout — exercises the shims and the msvcrt lock branch)
+        shell: powershell
+        run: |
+          python -m unittest test_doroga 2>&1 | Select-Object -Last 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Install (pinned tag, real run; runner has admin + python)
         shell: powershell
         env:

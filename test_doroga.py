@@ -1135,7 +1135,8 @@ Endpoint = 203.0.113.9:51820
         self.assertIn("shutil.copy2(CONF, CONF + '.bak')", py)
         self.assertIn('def cmd_revert()', py)
         self.assertIn("'revert': cmd_revert}", py)
-        self.assertIn("shutil.copy2(bak, CONF)", py)
+        self.assertIn("shutil.copy2(bak, tmp)", py)  # atomic revert: tmp + os.replace
+        self.assertIn("os.replace(tmp, CONF)", py)
         # awg engine backup
         self.assertIn("conf + '.bak'", py)
         self.assertIn("shutil.copy2(conf, conf + '.bak')", py)
@@ -1968,22 +1969,42 @@ class TestRevertUndoMechanics(unittest.TestCase):
 
 
 class TestBuildLock(unittest.TestCase):
-    """The build lock: eight call sites reach cmd_build and two racing
-    processes could land the older config via os.replace. The lock must
-    serialize holders and release cleanly (no stale locks)."""
+    """The config lock: every mutating command is decorated; the nesting
+    (cmd_sub -> cmd_build) passes through the process-local depth; the
+    cross-process holder is refused by name."""
 
-    def test_lock_serializes_and_releases(self):
+    def test_reentrant_within_process(self):
         from doroga import _build_lock
         with _build_lock(timeout=0.5):
-            with self.assertRaises(SystemExit) as cm:
-                with _build_lock(timeout=0.5):
-                    pass
-            self.assertIn('another build is already running', str(cm.exception))
+            # nested acquisition (cmd_sub -> cmd_build) passes through
+            with _build_lock(timeout=0.5):
+                pass
         # after the release a re-acquire works (no stale lock)
         with _build_lock(timeout=0.5):
             pass
+
+    def test_cross_process_holder_refused(self):
+        import subprocess
+        child = (
+            "import sys\n"
+            "sys.path.insert(0, %r)\n"
+            "from doroga import _build_lock\n"
+            "try:\n"
+            "    with _build_lock(timeout=0.5):\n"
+            "        pass\n"
+            "    print('CHILD_ACQUIRED')\n"
+            "except SystemExit as e:\n"
+            "    print('CHILD_REFUSED:', e)\n"
+        ) % os.path.dirname(os.path.abspath(__file__))
+        from doroga import _build_lock
+        with _build_lock(timeout=2.0):
+            r = subprocess.run([sys.executable, '-c', child], capture_output=True, text=True,
+                               env=dict(os.environ))
+        self.assertIn('CHILD_REFUSED', r.stdout, r.stdout + r.stderr)
+        self.assertIn('another config-changing command is already running', r.stdout)
 
     def test_lock_file_lives_in_app(self):
         from doroga import _build_lock, APP
         with _build_lock(timeout=0.5):
             self.assertTrue(os.path.exists(os.path.join(APP, 'build.lock')))
+
