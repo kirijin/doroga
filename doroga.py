@@ -2157,7 +2157,7 @@ def cmd_menu():
             elif c == '3': cmd_restart()
         elif ch == '4':
             print("\n 1) zapret (presets)   3) awg (junk/padding)")
-            print(" 2) reality (per-link) 4) zapret: probe|install|on|off  5) awg on|off       q) back")
+            print(" 2) reality (per-link) 4) zapret: probe|install|on|off  5) awg install|on|off   q) back")
             c = _ask('Choice: ').strip()
             if c == '4':
                 act = _ask('zapret action (probe/install/on/off): ').strip()
