@@ -78,6 +78,9 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
+          # the suite redirects HOME to the checkout; seed the private config it expects (gitignored, never committed)
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\.doroga" | Out-Null
+          '{"vps": "127.0.0.1"}' | Set-Content "$env:GITHUB_WORKSPACE\.doroga\hosts.json"
           python -m unittest test_doroga.TestWindowsShim test_doroga.TestBuildLock > $env:TEMP\suite.log 2>&1
           $ec = $LASTEXITCODE
           Get-Content $env:TEMP\suite.log -Tail 3
