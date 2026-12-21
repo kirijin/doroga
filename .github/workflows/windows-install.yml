@@ -25,6 +25,16 @@ jobs:
           echo "REF=$REF"
           [ -n "$REF" ] || { echo "FATAL: REF extraction empty"; exit 1; }
 
+      - name: Parse gate (both win scripts must parse under pwsh)
+        shell: pwsh
+        run: |
+          foreach ($f in @('windows/doroga-win.ps1', 'windows/doroga-win-boot.ps1')) {
+            $err = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$err) | Out-Null
+            if ($err.Count -gt 0) { Write-Error "$f: $($err[0].Message)"; exit 1 }
+            Write-Output "PARSE OK: $f"
+          }
+
       - name: Asset-integrity gate (tarball + win cores + sidecars, per-asset wait)
         shell: bash
         run: |

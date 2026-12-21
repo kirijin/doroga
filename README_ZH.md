@@ -349,10 +349,13 @@ darwin sing-box 二进制文件是基于源代码编译的 amnezia-box 分支（
 原生 Windows 安装程序（PowerShell 5.1 及以上版本，核心部分无需管理员权限，仅在安装可选的 zapret WinDivert 驱动程序时会出现一次 UAC 提示）。核心仅提供 amd64 版本；在 ARM64 Windows 上，它们通过 Windows x64 模拟安装并运行：
 
 ```console
-powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online | iex"
+irm doroga.cache-node.online | iex
 ```
 
-裸域名会检测客户端类型：PowerShell 获取的正是这个脚本。显式形式则直接指向 `/win`。
+链接会检测客户端类型：PowerShell 获取的是一个小型引导脚本，它会强制启用
+TLS 1.2、从同一来源下载安装程序并在进程内运行（不生成文件，因此默认的
+ExecutionPolicy 不会生效）。`powershell -ExecutionPolicy Bypass -Command "irm ..." | iex`
+这种包装形式适用于从 cmd.exe 启动的场景；`/win` 则直接指向安装程序。
 
 提供内容：fork sing-box.exe（支持 AWG）+ xray.exe、完整的通用导入和分层界面，以及替代 systemd 单元（units）的计划任务。 对于 DPI 层，它随附了 Flowseal 的 Windows zapret（winws2.exe + WinDivert）。它仅对 AWG UDP 通道进行脱同步处理，绝不会对 REALITY 端口进行脱同步。Linux doroga 则保留了 bol-van 的 Linux zapret 原样不变。
 

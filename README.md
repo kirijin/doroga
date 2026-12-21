@@ -450,11 +450,14 @@ Cores ship amd64-only; on ARM64 Windows they install and run via
 Windows x64 emulation:
 
 ```console
-powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online | iex"
+irm doroga.cache-node.online | iex
 ```
 
-The bare domain sniffs the client: PowerShell gets this script. The
-explicit form targets `/win` directly.
+The link sniffs the client: PowerShell gets a small bootstrap that forces
+TLS 1.2, fetches the installer from the same origin, and runs it
+in-process (no file, so the default ExecutionPolicy never applies). The
+wrapped `powershell -ExecutionPolicy Bypass -Command "irm ..." | iex`
+form covers a cmd.exe entry point; `/win` targets the installer directly.
 
 What it delivers: fork sing-box.exe (AWG-capable) + xray.exe, the full
 universal-import and tier surface, and scheduled tasks instead of

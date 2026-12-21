@@ -439,11 +439,14 @@ UAC — только для опционального драйвера WinDiver
 amd64; на ARM64 Windows они устанавливаются и работают через эмуляцию x64:
 
 ```console
-powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online | iex"
+irm doroga.cache-node.online | iex
 ```
 
-Голый домен определяет клиента: PowerShell получает именно этот скрипт.
-Явная форма обращается к `/win` напрямую.
+Ссылка определяет клиента: PowerShell получает небольшой бутстрап, который
+включает TLS 1.2, скачивает установщик с того же источника и запускает его
+внутри процесса (без файла — стандартная ExecutionPolicy не применяется).
+Форма `powershell -ExecutionPolicy Bypass -Command "irm ..." | iex`
+покрывает запуск из cmd.exe; `/win` обращается к установщику напрямую.
 
 Внутри: форк sing-box.exe (AWG) + xray.exe, весь универсальный импорт и уровни, а вместо юнитов
 systemd — запланированные задачи. Для DPI-слоя — Windows zapret от Flowseal (winws2.exe +
