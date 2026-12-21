@@ -37,11 +37,17 @@ jobs:
       - name: Derive the pinned tag from the installer (persist for the job)
         run: |
           TAG=$(awk -F'{' '/^TAG=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' install.sh)
-          REPO_N=$(awk -F'{' '/^REPO=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/, "", s); print s; exit}' install.sh)
+          # owner/repo from the GIT REMOTE — install.sh's REPO= line carries
+          # a FULL https URL (unlike the mac script's bare owner/repo), so
+          # the awk-derived value built
+          # https://github.com/https://github.com/... and 404'd forever
+          # (v1.13.19's first two linux runs died on exactly this)
+          REPO_N=$(git remote get-url origin | sed 's|https://github.com/||;s|\.git$||')
           echo "TAG=$TAG REPO_N=$REPO_N"
           if [ -z "$TAG" ] || [ -z "$REPO_N" ]; then
             echo "FATAL: TAG/REPO extraction returned empty"; exit 1
           fi
+          case "$REPO_N" in *"://"*) echo "FATAL: REPO_N malformed: $REPO_N"; exit 1;; esac
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "REPO_N=$REPO_N" >> "$GITHUB_ENV"
 
