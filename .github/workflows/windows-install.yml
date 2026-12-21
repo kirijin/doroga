@@ -74,11 +74,11 @@ jobs:
             Write-Output "served == tagged $($p.local) (hash parity)"
           }
 
-      - name: Hermetic suite (from the checkout — exercises the shims and the msvcrt lock branch)
+      - name: Windows-relevant suite (the shims + the msvcrt lock branch; the full POSIX suite is a separate porting arc)
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          python -m unittest test_doroga > $env:TEMP\suite.log 2>&1
+          python -m unittest test_doroga.TestWindowsShim test_doroga.TestBuildLock > $env:TEMP\suite.log 2>&1
           $ec = $LASTEXITCODE
           Get-Content $env:TEMP\suite.log -Tail 3
           exit $ec
