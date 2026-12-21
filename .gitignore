@@ -19,3 +19,6 @@ local_ports.json
 custom_subs.json
 xray-engine.json
 doroga-reality-ports
+run_enabled
+# the hermetic test suite seeds the app dir inside the checkout
+.doroga/
