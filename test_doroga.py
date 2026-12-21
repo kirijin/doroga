@@ -911,10 +911,15 @@ class TestRealityDirectSemantics(unittest.TestCase):
                          'onto the (possibly running) binary')
         self.assertNotIn("shutil.copy2(BIN + '.bak', BIN)", src,
                          'the rollback restore must be an atomic rename too')
-        self.assertIn('had_caps', src,
-                      'apply_pending must detect caps loss on the staged swap')
-        self.assertIn("sudo', '-n', 'setcap'", src,
-                      'both swap sites must attempt a passwordless setcap')
+        # THREE swap sites (apply_pending, cmd_update direct, cmd_build
+        # staged path) must each carry the caps-loss detection...
+        self.assertEqual(src.count("if had_caps and 'cap_net_admin' not in"), 2,
+                         'both staged-swap sites (apply_pending, cmd_build) '
+                         'must gate the restart on caps loss')
+        self.assertEqual(src.count("sudo', '-n', 'setcap'"), 3,
+                         'every swap site must attempt a passwordless setcap')
+        self.assertEqual(src.count('TUN caps LOST'), 3,
+                         'every swap site must surface a caps loss by name')
         self.assertIn('TUN caps LOST', src,
                       'a caps loss must surface in a named notify + print')
 

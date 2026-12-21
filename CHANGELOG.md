@@ -1,5 +1,17 @@
 # doroga changelog
 
+## v1.13.23 — round-6: the third swap site (cmd_build) gets the caps discipline (2026-12-21)
+
+- FIXED: cmd_build's staged-binary path (a build on a dead tunnel swaps
+  the staged core in) was the THIRD binary-swap site still missing the
+  v1.13.22 caps discipline — a fresh download carries no xattrs, so the
+  swap silently stripped cap_net_admin. Now: caps checked around the
+  swap, a passwordless sudo setcap attempted, a remaining loss surfaced
+  in a named notify + print. Regression pin tightened to count ALL
+  three swap sites.
+- Menu wiring re-verified (all 12 options + submenus + q/empty wired).
+- tests 112/112.
+
 ## v1.13.22 — round-5: caps-disciplined core swaps (2026-12-21)
 
 - FIXED: both binary-swap sites (the upstream core update's direct path

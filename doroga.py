@@ -1191,8 +1191,21 @@ def cmd_build(force=False):
     else:
         if os.path.exists(STAGED_BIN):
             shutil.copy2(BIN, BIN + '.bak')
+            # third swap site, same caps discipline (v1.13.22): the staged
+            # download carries no xattrs — a silent strip here crash-loops
+            # the next TUN start even though the build itself succeeded
+            had_caps = 'cap_net_admin' in sh(['getcap', BIN]).stdout
             os.replace(STAGED_BIN, BIN)
             os.chmod(BIN, 0o755)
+            if had_caps and 'cap_net_admin' not in sh(['getcap', BIN]).stdout:
+                subprocess.run(['sudo', '-n', 'setcap',
+                                'cap_net_admin,cap_net_raw+ep', BIN],
+                               capture_output=True)
+                if 'cap_net_admin' not in sh(['getcap', BIN]).stdout:
+                    notify("core swapped - TUN caps LOST; run: sudo setcap "
+                           f"cap_net_admin,cap_net_raw+ep {BIN}")
+                    print(f"WARN: TUN capabilities lost with the swap - "
+                          f"run: sudo setcap cap_net_admin,cap_net_raw+ep {BIN}")
         _atomic_write(LAST_HASH, h)
         if os.path.exists(PENDING):
             os.remove(PENDING)

@@ -5,7 +5,7 @@
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File doroga-win.ps1
 #   env: DOROGA_VPS     - the VPN server IP (required for AWG provisioning)
-#   env: DOROGA_REF     - release tag to fetch (default v1.13.22)
+#   env: DOROGA_REF     - release tag to fetch (default v1.13.23)
 #   -DryRun             - probe + plan only, write nothing
 #   -Force              - stage over an existing install (.prev preserved)
 # Reality-driven stages: no state file, every stage re-probes [rA lesson].
@@ -13,7 +13,7 @@ param([switch]$DryRun, [switch]$Force)
 $ErrorActionPreference = 'Continue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.13.22' }
+$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.13.23' }
 $Repo  = 'kirijin/doroga'
 $Root  = Join-Path $env:USERPROFILE '.doroga'
 $Bin   = Join-Path $Root 'bin'
