@@ -1587,6 +1587,22 @@ class TestRunEnabledGate(unittest.TestCase):
         self.assertRegex(win, r"else \{ 'v\d+\.\d+\.\d+' \}",
                          "win installer pins a tag")
 
+    def test_windows_ci_real_run_fixes(self):
+        """v1.13.18: bugs the windows-latest real run caught. PowerShell
+        has NO try/else (parses fine, throws CommandNotFoundException at
+        runtime); the uninstaller must kill surviving core processes and
+        wait out file locks before Remove-Item, then verify honestly
+        (a purge that leaves locked files is not leave-no-traces)."""
+        win = open(os.path.join(self.src_dir, 'windows', 'doroga-win.ps1')).read()
+        self.assertNotRegex(win, r'\}\s*catch[^}]*\}\s*\n\s*else\b',
+                            'PS has no try/else — an else after catch is a runtime error')
+        self.assertIn('$egressOk', win, 'egress probe must use a flag, not try/else')
+        un = open(os.path.join(self.src_dir, 'windows', 'doroga-win-uninstall.ps1')).read()
+        for img in ('sing-box.exe', 'xray.exe', 'nfqws.exe', 'winws2.exe'):
+            self.assertIn(img, un, f'uninstaller must kill surviving {img}')
+        self.assertIn('files locked', un,
+                      'the purge must verify honestly (fail on locked leftovers)')
+
 
 class TestWindowsShim(unittest.TestCase):
     """v1.9.0: the Windows path_shims translation — systemctl lifecycle

@@ -1,5 +1,20 @@
 # doroga changelog
 
+## v1.13.18 — round-3 followup: windows real-run gate finds its first bugs (2026-12-21)
+
+- The windows-latest real-run gate (fresh from v1.13.17's red) now
+  reaches the uninstaller and caught two real defects:
+  (1) doroga-win.ps1 used a try/catch/ELSE around the egress probe —
+  PowerShell has no else clause; it parses as a command and throws
+  CommandNotFoundException at runtime (the pwsh parse gate passes it —
+  parse-time and run-time disagree). Rewritten with a flag.
+  (2) the uninstaller's purge ran while core processes were still
+  alive: sing-box.exe Remove-Item PermissionDenied, WinDivert.dll in
+  use — leave-no-traces failed with residue. Now: taskkill on every
+  engine image after the task/API stop, a bounded lock-wait loop
+  around Remove-Item, and an honest FAIL when the app dir survives.
+- tests 110/110.
+
 ## v1.13.17 — round-3: one-liner URL resurrected + Linux installer integrity (2026-12-21)
 
 - FIXED (round-3 find): the Linux one-liner URL /install.sh returned 404

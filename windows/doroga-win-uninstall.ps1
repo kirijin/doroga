@@ -7,6 +7,7 @@ $Root = Join-Path $env:USERPROFILE '.doroga'
 function Step([string]$m) { Write-Output ("== " + $m) }
 function Ok([string]$m)   { Write-Output ("  OK  " + $m) }
 function Warn([string]$m) { Write-Output ("  WARN  " + $m) }
+function Fail([string]$m) { Write-Output ("  FAIL  " + $m); exit 1 }
 
 # 1. stop + remove tasks (reality-checked: query each, delete what exists)
 Step("tasks")
@@ -17,6 +18,12 @@ foreach ($tn in @('doroga-core','doroga-watchdog','doroga-update','doroga-zapret
 
 # 2. stop the core by API (clash-api), ignore errors
 try { Invoke-RestMethod 'http://127.0.0.1:9097/shutdown' -Method Post -TimeoutSec 5 } catch { }
+# 2b. kill survivors — /end and the API shutdown are best-effort; a core
+# started outside its task (or mid-restart) keeps the exe locked and the
+# purge would leave it behind (windows-latest real run, v1.13.17)
+foreach ($img in @('sing-box.exe','xray.exe','nfqws.exe','winws2.exe')) {
+  taskkill /f /im $img 2>&1 | Out-Null
+}
 Start-Sleep -Seconds 2
 
 # 3. backup FIRST (keys + configs), then remove
@@ -39,8 +46,16 @@ if ($isAdmin) {
   Write-Output "  WARN  WinDivert driver left in place (rerun as admin to remove): sc.exe delete WinDivert"
 }
 
-# 5. remove the app dir
-if (Test-Path $Root) { Remove-Item $Root -Recurse -Force }
+# 5. remove the app dir — wait out file locks, then verify honestly
+if (Test-Path $Root) {
+  $tries = 10
+  while ((Test-Path $Root) -and ($tries -gt 0)) {
+    Remove-Item $Root -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path $Root) { Start-Sleep -Seconds 1 }
+    $tries--
+  }
+}
+if (Test-Path $Root) { Fail "app dir still present (files locked - purge incomplete)" }
 Ok "app dir removed"
 
 if ($Purge) {

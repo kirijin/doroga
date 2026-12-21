@@ -5,7 +5,7 @@
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File doroga-win.ps1
 #   env: DOROGA_VPS     - the VPN server IP (required for AWG provisioning)
-#   env: DOROGA_REF     - release tag to fetch (default v1.13.17)
+#   env: DOROGA_REF     - release tag to fetch (default v1.13.18)
 #   -DryRun             - probe + plan only, write nothing
 #   -Force              - stage over an existing install (.prev preserved)
 # Reality-driven stages: no state file, every stage re-probes [rA lesson].
@@ -13,7 +13,7 @@ param([switch]$DryRun, [switch]$Force)
 $ErrorActionPreference = 'Continue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.13.17' }
+$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.13.18' }
 $Repo  = 'kirijin/doroga'
 $Root  = Join-Path $env:USERPROFILE '.doroga'
 $Bin   = Join-Path $Root 'bin'
@@ -60,8 +60,12 @@ if ($env:DOROGA_VPS) { $Vps = $env:DOROGA_VPS } else {
 }
 if ($Vps -notmatch '^\d+\.\d+\.\d+\.\d+$') { Fail "VPS IP must be a dotted quad; got '$Vps'" }
 if (-not $DryRun) {
-  try { $null = Invoke-WebRequest -UseBasicParsing "https://codeload.github.com" -TimeoutSec 15 } catch { Warn "egress probe failed - fetches may fail" }
-  else { Ok "egress: reachable" }
+  # PS has NO try/else clause — an `else` after catch parses as a COMMAND
+  # and throws CommandNotFoundException at runtime (parse gates pass it;
+  # found by the windows-latest real run, v1.13.17)
+  $egressOk = $true
+  try { $null = Invoke-WebRequest -UseBasicParsing "https://codeload.github.com" -TimeoutSec 15 } catch { $egressOk = $false }
+  if ($egressOk) { Ok "egress: reachable" } else { Warn "egress probe failed - fetches may fail" }
 }
 $existing = Test-Path (Join-Path $Root 'doroga.py')
 if ($existing -and -not $Force) { Fail "existing install at $Root - rerun with -Force to stage over (.prev kept)" }
