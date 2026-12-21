@@ -459,7 +459,7 @@ The regression suite is self-contained (no network, no root):
 python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
 ```
 
-108 tests cover the URI/converter pipeline, universal import (paths,
+111 tests cover the URI/converter pipeline, universal import (paths,
 protocol links, markdown, awg profiles), tier building, and atomic
 writes. A separate group covers the reality-direct derivation (VPS
 baseline + override semantics), the fork-core wiring, and rollback

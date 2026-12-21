@@ -1,5 +1,21 @@
 # doroga changelog
 
+## v1.13.19 — round-4: linux CI execution gate + windows re-run parity (2026-12-21)
+
+- NEW: the linux-install CI workflow — ubuntu-latest real-run: the SERVED
+  one-liner installs, the pre-cut staging contract is asserted (units
+  present, core NOT started, no run_enabled), the hermetic suite runs,
+  then build + THE CUT + core answering + a real exit-IP smoke through
+  the tunnel, and a --purge teardown with a residue audit. Linux was the
+  only platform without an execution gate.
+- FIXED: the windows installer overwrote core binaries on every re-run
+  (Copy-Item -Force onto a RUNNING core's locked exe fails) — both
+  platform installers now keep existing cores on re-run (upgrades go
+  through `doroga update`, matching the Linux contract).
+- FIXED: the WinDivert.dll self-copy IOException noise when the Flowseal
+  zip already ships the dll beside winws2.exe.
+- tests 111/111.
+
 ## v1.13.18 — round-3 followup: windows real-run gate finds its first bugs (2026-12-21)
 
 - The windows-latest real-run gate (fresh from v1.13.17's red) now

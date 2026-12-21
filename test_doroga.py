@@ -1603,6 +1603,19 @@ class TestRunEnabledGate(unittest.TestCase):
         self.assertIn('files locked', un,
                       'the purge must verify honestly (fail on locked leftovers)')
 
+    def test_both_installers_keep_existing_cores(self):
+        """v1.13.19: both platform installers keep existing core binaries
+        on re-runs (a rerun over a RUNNING core must not write onto the
+        locked image; upgrades go through `doroga update`, not the
+        installer). Windows showed the gap: Copy-Item -Force onto the
+        locked exe."""
+        inst = open(os.path.join(self.src_dir, 'install.sh')).read()
+        win = open(os.path.join(self.src_dir, 'windows', 'doroga-win.ps1')).read()
+        self.assertIn('core binary present', inst,
+                      'linux installer keeps existing cores')
+        self.assertIn('keeping existing', win,
+                      'windows installer keeps existing cores')
+
 
 class TestWindowsShim(unittest.TestCase):
     """v1.9.0: the Windows path_shims translation — systemctl lifecycle

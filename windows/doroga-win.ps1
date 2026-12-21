@@ -5,7 +5,7 @@
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File doroga-win.ps1
 #   env: DOROGA_VPS     - the VPN server IP (required for AWG provisioning)
-#   env: DOROGA_REF     - release tag to fetch (default v1.13.18)
+#   env: DOROGA_REF     - release tag to fetch (default v1.13.19)
 #   -DryRun             - probe + plan only, write nothing
 #   -Force              - stage over an existing install (.prev preserved)
 # Reality-driven stages: no state file, every stage re-probes [rA lesson].
@@ -13,7 +13,7 @@ param([switch]$DryRun, [switch]$Force)
 $ErrorActionPreference = 'Continue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.13.18' }
+$Ref   = if ($env:DOROGA_REF) { $env:DOROGA_REF } else { 'v1.13.19' }
 $Repo  = 'kirijin/doroga'
 $Root  = Join-Path $env:USERPROFILE '.doroga'
 $Bin   = Join-Path $Root 'bin'
@@ -139,7 +139,14 @@ foreach ($exe in @('sing-box-windows-amd64.exe','xray-windows-amd64.exe')) {
     if ($expected -ne $actual) { Fail "SHA256 mismatch for $exe" }
     Ok "$exe sha256 ok"
   }
-  Copy-Item (Join-Path $Tmp $exe) $dst -Force
+  # keep-if-present (Linux parity: "core binary present (keeping
+  # existing)") — a -Force rerun over a RUNNING core would Copy-Item onto
+  # the locked exe and fail; core upgrades go through `doroga update`
+  if (Test-Path $dst) {
+    Ok "core binary present: $exe (keeping existing)"
+  } else {
+    Copy-Item (Join-Path $Tmp $exe) $dst -Force
+  }
 }
 # rename to the names doroga.py expects (bin/sing-box, bin/xray)
 if (Test-Path (Join-Path $Bin 'sing-box-windows-amd64.exe')) { Rename-Item (Join-Path $Bin 'sing-box-windows-amd64.exe') (Join-Path $Bin 'sing-box.exe') -Force }
@@ -178,7 +185,13 @@ if ($zap) {
     if (-not $drvSrc) { Warn "WinDivert64.sys not found in the Flowseal zip"; $zap = $null }
     if ($zap) {
       $drvDst = Join-Path $env:WINDIR 'System32\drivers\WinDivert64.sys'
-      Copy-Item $dllSrc.FullName (Split-Path $winws.FullName) -Force  # WinDivert.dll beside winws2
+      # copy only when the zip layout does not already place the dll
+      # beside winws2 (a same-path Copy-Item throws IOException and the
+      # fresh-runner log showed exactly that noise, v1.13.17)
+      $dllDstDir = Split-Path $winws.FullName
+      if ($dllSrc.FullName -ne (Join-Path $dllDstDir 'WinDivert.dll')) {
+        Copy-Item $dllSrc.FullName $dllDstDir -Force
+      }  # WinDivert.dll beside winws2
       $elev = Start-Process powershell -Verb RunAs -Wait -ArgumentList @(
         '-NoProfile','-Command',
         "Copy-Item -LiteralPath '$($drvSrc.FullName)' -Destination '$drvDst' -Force; " +
