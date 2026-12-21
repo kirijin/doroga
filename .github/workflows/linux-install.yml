@@ -89,7 +89,11 @@ jobs:
           # residential IP gets the served copy, CI runs the tagged one.
           # NEVER `curl | sh` here: an edge 403 runs sh on EMPTY stdin,
           # which exits 0 — a green step with nothing installed.
-          curl -fsSL -A "Mozilla/5.0" https://doroga.cache-node.online/install.sh -o /tmp/served-install.sh 2>/dev/null \
+          # cache-buster per run: a CF PoP can serve a STALE cached copy
+          # to a datacenter IP (v1.13.19's run compared a stale edge copy
+          # against the tagged file and failed on bytes that are equal at
+          # the origin) — a unique query key forces an origin fetch
+          curl -fsSL -A "Mozilla/5.0" "https://doroga.cache-node.online/install.sh?ci=$GITHUB_RUN_ID" -o /tmp/served-install.sh 2>/dev/null \
             || echo "warn: served copy unfetchable from this runner (edge bot rule) — parity not asserted"
           curl -fsSL "https://raw.githubusercontent.com/$REPO_N/$TAG/install.sh" -o /tmp/tagged-install.sh
           [ -s /tmp/tagged-install.sh ] || { echo "FATAL: tagged installer empty"; exit 1; }
