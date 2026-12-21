@@ -1,5 +1,7 @@
 # doroga
 
+[Русский](README_RU.md) | [中文](README_ZH.md)
+
 **Headless VPN stack that survives Russian DPI.** One control plane routes
 your traffic across three transports: REALITY, AmneziaWG, and upstream
 providers. It picks whichever transport works right now. It blocks ads,
@@ -163,7 +165,7 @@ amnezia-box fork built with `with_awg` + `with_clash_api` — a stock
 upstream sing-box rejects this config (no awg endpoint type).
 
 > [!NOTE]
-> ShadowTLS v3 was dropped in v1.6.0: Rostelecom's DPI blocked it at the
+> v1.6.0 dropped ShadowTLS v3: Rostelecom's DPI blocked it at the
 > protocol level, not by IP reputation. AWG rides UDP, which the DPI leaves alone.
 
 ## Strategy menu
@@ -195,7 +197,7 @@ doroga strategy port awg 2040          # move any transport's local port
 doroga strategy port mixed 8080        # main socks, AWG engine, XHTTP engine
 ```
 Dependent references (tier members pointing at engine socks) re-wire
-automatically. Port collisions are rejected.
+automatically. The builder rejects port collisions.
 
 ## Import (only two options)
 
@@ -215,7 +217,8 @@ a JSON array/object or `proxies:` YAML, the importer takes every
 The importer detects an **amneziawg profile file** ([Interface]/[Peer]
 conf) and provisions the AWG ENGINE itself, not a tier. The previous
 engine config stays at `awg-engine.json.bak`. `file://` URLs stay
-refused (remote-injection surface). A real path you type is trusted.
+refused (remote-injection surface). The importer trusts a real path
+you type.
 
 **2. 4Diana — built-in.** The 4Diana public feed ships as the bundled
 default (the `auto-diana` tier is always built).
@@ -263,7 +266,7 @@ reassembly. `autottl` adapts to your hop distance.
 
 `root-setup.sh` (the one-sudo-prompt step, no flags) always installs
 `doroga-reality-direct.service`. The unit is a root nft marker for
-REALITY flows: fwmark `0x2024` at priority mangle-1, i.e. **direct**,
+REALITY flows: fwmark `0x2024` at priority mangle-1, that is, **direct**,
 before any tunnel's prematch chain can capture the traffic.
 
 Why: a TUN whose own endpoint is the VPS (Throne, doroga's AWG engine)
@@ -275,13 +278,14 @@ What gets marked (three sources, never optional-first):
 1. **The install VPS baseline** — hosts.json IP on 8443 (XHTTP) and
    8444 (TCP) is ALWAYS marked. This pair can never be dropped by
    adding other providers.
-2. **VPS-scoped config derivation** — reality outbounds inside the
-   built config (config.json / xray-engine.json) are marked only when
-   their server IS the install VPS (covers non-standard VPS ports).
+2. **VPS-scoped config derivation** — the build marks reality
+   outbounds inside the built config only when their server IS the
+   install VPS. This covers config.json and xray-engine.json
+   (non-standard VPS ports).
 3. **The override file `~/.doroga/doroga-reality-ports`** — one line
    per target: a bare `PORT` (assumed the install VPS) or an
    `IP,PORT` pair. This is how ANY third-party REALITY provider gets
-   marked direct (verified with third-party providers, 3/3 live). Public
+   marked direct (proven with third-party providers, 3/3 live). Public
    feed nodes (auto-diana) deliberately ride the tunnel — marking
    them direct broke their working path (504s vs 384 ms tunnel).
 
@@ -316,7 +320,7 @@ traffic through protocols it doesn't natively understand.
 
 **zapret** (nfqws, system-level, **optional/manual**) handles everything
 that is *packet-level*: fake packets, desync, fragmentation. Transparent
-to every app and every transport -- it operates underneath the entire stack.
+to every app and every transport — it operates underneath the entire stack.
 
 ```
 app -> sing-box core (TUN/socks) -> tier selector -> transport
@@ -331,7 +335,7 @@ zapret (nfqws, optional) sits at the packet layer for all of the above
 
 - **IPv6 stays on.** Russian DPI enforces weaker on v6. That is an escape
   hatch, not a leak to plug.
-- **Multiplexing is off.** It starves rate-based triggers but its traffic
+- **Multiplexing is off.** It starves rate-based triggers, but its traffic
   pattern is itself fingerprintable. Not exposed as a global toggle:
   multiplexing now travels per-node inside imported subscription links.
 - **Fragmentation lives in zapret**, not the cores. One layer does packet
@@ -340,8 +344,8 @@ zapret (nfqws, optional) sits at the packet layer for all of the above
 ## Requirements
 
 Linux with a standard kernel (NFQUEUE, virtio), systemd user session,
-python3. The core binary is the sing-box amnezia-box fork (AWG-capable),
-built from source in a container. No host build toolchain is needed.
+python3. The core binary is the sing-box amnezia-box fork (AWG-capable).
+The container builds it from source. The host needs no build toolchain.
 The xray engine ships as a release asset. Runs on any Linux where you
 have a user account. The only root matter in the default path is one
 sudo prompt for TUN caps.
@@ -355,18 +359,18 @@ sudo prompt for TUN caps.
 | `strategy zapret set` | `/etc/systemd/system/zapret.service.bak` via sudo | `sudo cp` back + restart |
 | core update (staged) | `STAGED_BIN` applied only when tunnel dead. `BIN.bak` kept | auto-rollback in `apply_pending` |
 | `tun on` | auto-rollback on failed interface/traffic check | automatic, or `doroga tun off` |
-| `uninstall --purge` | config tarball `~/doroga-config-backup-<uid>.tar.gz` (0600) created BEFORE any removal — the mid-purge safety net | the tarball exists only if the purge itself failed midway. A COMPLETED purge deletes it (leave-no-traces) |
+| `uninstall --purge` | config tarball `~/doroga-config-backup-<uid>.tar.gz` (0600) created BEFORE any removal — the mid-purge safety net | the tarball exists only if the purge itself failed midway. A COMPLETED purge removes it (leave-no-traces) |
 | `reality-direct refresh` | idempotent re-derivation | re-run root-setup or refresh |
 | tier failover | selector returns to best tier | watchdog auto-recovers |
 
-`doroga revert` restores the last confirmed-working config and restarts
+`doroga revert` restores the last known-good config and restarts
 the core — the undo button for a build that passed `check` but broke
-routing at runtime (verified byte-identical round-trip).
+routing at runtime (proven byte-identical round-trip).
 
 ## zapret strategy auto-detector
 
-`doroga strategy zapret probe` (both platforms) answers "does this
-network's DPI break the AWG lane, and which desync strategy fixes it?":
+`doroga strategy zapret probe` (both platforms) answers: does this
+network's DPI break the AWG lane, and which desync strategy fixes it?:
 
 1. stops the live zapret, runs the REAL AWG engine on a test port
 2. probes the exit IP end-to-end — CLEAN (no zapret needed) /
@@ -407,24 +411,24 @@ installer built on the frs-mac discipline:
 - pinned audited release + **sha256 sidecar verification for EVERY
   artifact** (tarball, sing-box fork darwin build, xray darwin)
 - python 3.11+ discovery, venv + certifi (PEP 668 / CA-store safe)
-- gates: py_compile + the full 108-test regression suite run ON the mac
-  before anything touches launchd
+- gates: py_compile + the full 112-test regression suite runs ON the
+  mac before any plist exists
 - launchd: the TUN cores (utun needs root) run as SYSTEM daemons
-  (com.doroga.core / com.doroga.awg, one admin prompt); the xhttp
+  (com.doroga.core / com.doroga.awg, one admin prompt). The xhttp
   engine + timers are gui agents. Every plist passes plutil -lint.
-  Engine daemons arm KeepAlive only when their config file exists
-  (a configless daemon would crash-loop launchd's restart throttle);
-  a missing engine config is a WARN, not a half-dead service.
+  Engine daemons arm KeepAlive only when their config file exists.
+  A configless daemon would crash-loop launchd's restart throttle.
+  A missing engine config is a WARN, not a half-dead service.
 - health polls after bootstrap (clash API + socks egress)
 - teardown: `bash <(curl -fsSL https://doroga.cache-node.online/mac-remove)`
-  (config backup first; --purge removes it = leave-no-traces)
-- macOS notes: zapret is Linux-only (not installed); the REALITY-direct
+  (config backup first. --purge removes it = leave-no-traces)
+- macOS notes: zapret is Linux-only (not installed). The REALITY-direct
   nft table is Linux-only (the fork config's route rules keep REALITY
   flows direct on macOS).
 
 The darwin sing-box binary is the amnezia-box fork compiled from source
 (go1.26, tags with_awg,with_clash_api,with_utls,with_gvisor), arm64 +
-amd64; xray is the official darwin build, pinned, digest-verified.
+amd64. Xray is the official darwin build, pinned, digest-matched.
 
 ## Windows
 
@@ -443,7 +447,7 @@ REALITY ports. Linux doroga keeps bol-van's Linux zapret unchanged.
 
 What it does NOT: the Linux-only layers (nfqws/NFQUEUE, reality-direct
 nft marks, TUN auto-route) map differently on Windows. Not applicable
-components are no-ops with explicit messages. A Windows VM verified the
+components are no-ops with explicit messages. A Windows VM proved the
 AWG live handshake up to the egress path. The VM's upstream network
 swallows AWG UDP for ANY guest — Linux control identical. The final
 handshake proof belongs to a machine on a normal network.
@@ -475,7 +479,7 @@ the zapret prober — every release-regression pin.
   in the same commit that cuts the tag. A fresh install or an upgrade
   always serves the release it names. The pinned tag always ships the
   release that bumped it.
-- Release tarballs are built with `./make-release-tarball.sh <tag>`
+- `./make-release-tarball.sh <tag>` builds the release tarballs
   (git archive), so git-ignored worktree junk can never enter an
   artifact.
 
@@ -495,8 +499,8 @@ countermeasure ranking that shaped this design.
 **Cores**
 
 The main core is upstream [sing-box](https://github.com/SagerNet/sing-box). The
-shipped binary is built from the [amnezia-vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box)
-fork for AmneziaWG support. Packet-level DPI evasion is
+[amnezia-vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box)
+fork builds the shipped binary for AmneziaWG support. Packet-level DPI evasion is
 [bol-van/zapret](https://github.com/bol-van/zapret) (`nfqws`, built from
 source).
 
