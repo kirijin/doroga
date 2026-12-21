@@ -86,14 +86,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # residue: tasks gone
           foreach ($tn in @('doroga-core','doroga-watchdog','doroga-update','doroga-zapret')) {
-            # 2>&1 (merge), NOT 2>$null: under shell: powershell a native
-            # stderr line becomes a NativeCommandError record and the step
-            # dies — a SUCCESSFUL residue check (task absent, rc 1) killed
-            # the v1.13.18 run at its own green verdict
-            schtasks /query /tn $tn 2>&1 | Out-Null
+            # query through cmd with stderr suppressed INSIDE cmd: under
+            # shell: powershell the bootstrap sets $ErrorActionPreference
+            # = stop (any native stderr -> terminating NativeCommandError,
+            # even 2>&1-merged) AND the runner appends exit $LASTEXITCODE
+            # (a green rc=1 from schtasks would fail the step) — v1.13.18
+            # burned both traps: the residue check died at its own verdict
+            $null = cmd /c "schtasks /query /tn $tn 2>nul"
             if ($LASTEXITCODE -eq 0) { Write-Output "RESIDUE: task $tn"; exit 1 }
           }
           Write-Output "tasks: clean"
+          exit 0
           # app dir kept (no --purge) per the contract
           $root = Join-Path $env:USERPROFILE '.doroga'
           if (Test-Path $root) { Write-Output "app dir kept (no --purge) - OK" } else { Write-Output "app dir absent" }
