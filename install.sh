@@ -7,7 +7,7 @@ set -eu
 
 APP="$HOME/.doroga"
 REPO="${DOROGA_REPO:-https://github.com/kirijin/doroga}"
-TAG="${DOROGA_TAG:-v1.13.24}"  # pinned audited release; DOROGA_TAG overrides for testing
+TAG="${DOROGA_TAG:-v1.13.25}"  # pinned audited release; DOROGA_TAG overrides for testing
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
