@@ -81,9 +81,16 @@ jobs:
         env:
           DOROGA_VPS: ${{ secrets.DOROGA_VPS_IP }}
         run: |
+          set -eo pipefail
           # the canonical URL users are told to run — this exercises the
-          # serving chain AND the installer in one pass
-          curl -fsSL https://doroga.cache-node.online/install.sh | sh
+          # serving chain AND the installer in one pass. Fetch-to-FILE:
+          # `curl | sh` with the edge 403ing a runner's curl runs sh on
+          # EMPTY stdin, which exits 0 — a green step with NOTHING
+          # installed (v1.13.19's third linux run died of exactly this).
+          # The UA unblocks the edge's datacenter-IP bot rule.
+          curl -fsSL -A "Mozilla/5.0" https://doroga.cache-node.online/install.sh -o /tmp/doroga-install.sh
+          [ -s /tmp/doroga-install.sh ] || { echo "FATAL: served installer empty"; exit 1; }
+          sh /tmp/doroga-install.sh
 
       - name: Staged-inert assertion (pre-cut contract)
         run: |
@@ -136,7 +143,10 @@ jobs:
         env:
           DOROGA_VPS: ${{ secrets.DOROGA_VPS_IP }}
         run: |
-          curl -fsSL https://doroga.cache-node.online/install.sh | sh
+          set -eo pipefail
+          curl -fsSL -A "Mozilla/5.0" https://doroga.cache-node.online/install.sh -o /tmp/doroga-install.sh
+          [ -s /tmp/doroga-install.sh ] || { echo "FATAL: served installer empty"; exit 1; }
+          sh /tmp/doroga-install.sh
           export PATH="$HOME/.local/bin:$PATH"
           doroga build >/dev/null 2>&1
           doroga install >/dev/null 2>&1
