@@ -265,9 +265,9 @@ reassembly. `autottl` adapts to your hop distance.
 ## REALITY direct (installed by default)
 
 `root-setup.sh` (the one-sudo-prompt step, no flags) always installs
-`doroga-reality-direct.service`. The unit is a root nft marker for
-REALITY flows: fwmark `0x2024` at priority mangle-1, that is, **direct**,
-before any tunnel's prematch chain can capture the traffic.
+`doroga-reality-direct.service`. The unit is a root nft marker for REALITY
+flows: fwmark `0x2024` at priority mangle-1. Traffic goes **direct** before
+any tunnel's prematch chain can capture it.
 
 Why: a TUN whose own endpoint is the VPS (Throne, doroga's AWG engine)
 would otherwise capture unmarked REALITY flows. The flow lands in a
