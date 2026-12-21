@@ -1,5 +1,27 @@
 # doroga changelog
 
+## v1.13.21 — round-4 close: linux CI gate green + root-setup home hardening (2026-12-21)
+
+- The linux-install CI workflow is GREEN end-to-end: served-parity fetch
+  (cache-busted; the edge 403s datacenter-IP curl by fingerprint, so the
+  runner executes the TAGGED installer and asserts served byte-parity
+  when fetchable), staged-inert pre-cut assertion, hermetic suite,
+  build + THE CUT + core answering + a real exit-IP smoke through the
+  tunnel, and a --purge teardown with a residue audit. Linux was the
+  last platform without an execution gate. Five real defects fell out
+  of building it: the REPO= full-URL derivation, `curl | sh` swallowing
+  a 403 as rc 0, a stale CF PoP copy, the truncated xray asset (see
+  below), and GITHUB_ENV not crossing jobs.
+- FIXED (asset chain): the xray-linux-amd64 asset on v1.13.19/v1.13.20
+  was a TRUNCATED download (21.8MB of 35.4MB) propagated from an
+  interrupted release staging — restored from the verified v1.13.18
+  bytes and re-uploaded to both releases; the release procedure now
+  verifies sidecar<->binary consistency, not just upload digests.
+- FIXED: root-setup.sh resolves the app dir from SUDO_USER (getent),
+  never from the sudo HOME policy — an always_set_home sudoers pointed
+  every path at /root/.doroga.
+- tests 111/111.
+
 ## v1.13.20 — round-4 hotfix: the tarball sidecar broke fresh installs (2026-12-21)
 
 - FIXED (critical, v1.13.17-19): the release tarball sidecar recorded the
