@@ -51,7 +51,8 @@ doroga switch sb      # pick a tier: sb, awg, 4diana, us, de
 doroga status         # selector, tier health, engines
 ```
 
-> [!IMPORTANT] run_enabled — who may start the core
+> [!IMPORTANT]
+> run_enabled — who may start the core
 > `doroga start`, `doroga tun on` and the cut sequence are the ONLY
 > actions that set `~/.doroga/run_enabled`. Until it exists, `build`
 > and deferred core updates apply configs/binary swaps but NEVER start
