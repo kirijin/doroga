@@ -1,16 +1,24 @@
 """Tests for doroga's pure functions: URI parser, format converter, detection.
 Run: python3 ~/.doroga/test_doroga.py"""
 import json, os, shutil, subprocess, sys, tempfile, unittest
+import atexit
 import io
 import contextlib
 import unittest.mock as mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-os.environ.setdefault('HOME', os.path.dirname(os.path.abspath(__file__)))
-# prevent _hosts() from exiting on missing hosts.json during import
-hosts_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hosts.json')
+# hermetic import: FORCE (not setdefault — HOME is always set) the redirect
+# so doroga's APP (~/.doroga) resolves inside the checkout, never the
+# operator's real home
+os.environ['HOME'] = os.path.dirname(os.path.abspath(__file__))
+# prevent _hosts() from exiting on missing hosts.json during import —
+# _hosts() reads <HOME>/.doroga/hosts.json, so the seed lives there
+_appdir = os.path.join(os.environ['HOME'], '.doroga')
+os.makedirs(_appdir, exist_ok=True)
+hosts_path = os.path.join(_appdir, 'hosts.json')
 if not os.path.exists(hosts_path):
     open(hosts_path, 'w').write('{"vps": "127.0.0.1"}')
+atexit.register(shutil.rmtree, _appdir, ignore_errors=True)
 
 import doroga
 
