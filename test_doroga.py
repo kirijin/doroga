@@ -899,6 +899,25 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertEqual(inst.count('ConditionPathExists'), 2,
                          'both engine units must be configless start-proof')
 
+    def test_core_swap_caps_discipline(self):
+        """v1.13.22: every binary-swap site must be an atomic rename with
+        caps-loss detection — a fresh download carries no xattrs, so a
+        swap that reads as success (socks still answers) silently strips
+        cap_net_admin and the next TUN start crash-loops; copy2 onto the
+        possibly-running binary is ETXTBSY besides."""
+        src = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertNotIn('shutil.copy2(inner, BIN)', src,
+                         'core swaps must be atomic renames, never copy2 '
+                         'onto the (possibly running) binary')
+        self.assertNotIn("shutil.copy2(BIN + '.bak', BIN)", src,
+                         'the rollback restore must be an atomic rename too')
+        self.assertIn('had_caps', src,
+                      'apply_pending must detect caps loss on the staged swap')
+        self.assertIn("sudo', '-n', 'setcap'", src,
+                      'both swap sites must attempt a passwordless setcap')
+        self.assertIn('TUN caps LOST', src,
+                      'a caps loss must surface in a named notify + print')
+
     def test_ports_derived_not_hardcoded_in_script(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
         # the generated script must DERIVE ports from the built config

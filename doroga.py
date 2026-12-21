@@ -188,8 +188,23 @@ def apply_pending():
                 os.remove(PENDING)
             return
         # atomic rename: safe even if the old binary is still being executed
+        had_caps = 'cap_net_admin' in sh(['getcap', BIN]).stdout
         os.replace(STAGED_BIN, BIN)
         os.chmod(BIN, 0o755)
+        # caps live on the inode: the staged download carries none, so the
+        # swap silently strips TUN capabilities — socks still answers, the
+        # swap reads as success, and the NEXT .bak becomes caps-less too
+        if had_caps and 'cap_net_admin' not in sh(['getcap', BIN]).stdout:
+            subprocess.run(['sudo', '-n', 'setcap',
+                            'cap_net_admin,cap_net_raw+ep', BIN],
+                           capture_output=True)
+            if 'cap_net_admin' not in sh(['getcap', BIN]).stdout:
+                notify("core swapped - TUN caps LOST; run: sudo setcap "
+                       f"cap_net_admin,cap_net_raw+ep {BIN}")
+                print(f"WARN: TUN capabilities lost with the swap - run: "
+                      f"sudo setcap cap_net_admin,cap_net_raw+ep {BIN}")
+            else:
+                print("TUN caps re-applied to the swapped core")
     # post-swap activation: restart a RUNNING core always; start an
     # INACTIVE one only when run_enabled (pre-cut contract — a staged
     # host must not be activated by a deferred update; the swap is
@@ -208,7 +223,12 @@ def apply_pending():
                           capture_output=True, text=True).stdout.strip()
     if act != 'active':
         if os.path.exists(BIN + '.bak'):
-            shutil.copy2(BIN + '.bak', BIN)
+            # atomic restore: copy2 onto the RUNNING exe is ETXTBSY and
+            # would also drop the .bak's caps (xattrs live on the inode)
+            _tmpr = f"{BIN}.restore.{os.getpid()}"
+            shutil.copy2(BIN + '.bak', _tmpr)
+            os.chmod(_tmpr, 0o755)
+            os.replace(_tmpr, BIN)
             subprocess.run(['systemctl', '--user', 'restart', 'doroga.service'])
             notify(f"update failed - rolled back ({reason}); run: sudo setcap cap_net_admin,cap_net_raw+ep {BIN}")
             print("apply FAILED - rolled back to the previous core")
@@ -1424,15 +1444,30 @@ def cmd_update():
                 print("WARN: new binary fails check on live config - keeping current:", r2.stderr[:300])
             else:
                 shutil.copy2(BIN, BIN + '.bak')
-                shutil.copy2(inner, BIN)
-                os.chmod(BIN, 0o755)
+                # atomic rename, never copy2 onto the RUNNING exe (ETXTBSY);
+                # the fresh download carries no caps — re-apply via a
+                # passwordless sudo or say EXACTLY what to run (a silent
+                # caps loss crash-loops the next TUN start)
+                _tmpc = f"{BIN}.new.{os.getpid()}"
+                shutil.copy2(inner, _tmpc)
+                os.chmod(_tmpc, 0o755)
+                os.replace(_tmpc, BIN)
                 changed = True
+                if 'cap_net_admin' not in sh(['getcap', BIN]).stdout:
+                    subprocess.run(['sudo', '-n', 'setcap',
+                                    'cap_net_admin,cap_net_raw+ep', BIN],
+                                   capture_output=True)
                 try:
                     subprocess.Popen(['notify-send', '-u', 'normal', 'doroga',
                                        f'sing-box core updated: {cur} -> {tagv}'])
                 except Exception:
                     pass
                 print(f"core updated: {cur} -> {tagv} (check passed)")
+                if 'cap_net_admin' not in sh(['getcap', BIN]).stdout:
+                    notify(f"core updated - TUN caps LOST; run: sudo setcap "
+                           f"cap_net_admin,cap_net_raw+ep {BIN}")
+                    print(f"  WARN: TUN capabilities lost with the swap - "
+                          f"run: sudo setcap cap_net_admin,cap_net_raw+ep {BIN}")
         shutil.rmtree(tmp, ignore_errors=True)
     if changed:
         if working():

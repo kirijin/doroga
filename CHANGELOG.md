@@ -1,5 +1,19 @@
 # doroga changelog
 
+## v1.13.22 — round-5: caps-disciplined core swaps (2026-12-21)
+
+- FIXED: both binary-swap sites (the upstream core update's direct path
+  and apply_pending's staged swap) now use atomic renames with
+  caps-loss detection. A fresh download carries no xattrs, so the old
+  code's copy2 stripped cap_net_admin while socks kept answering — the
+  swap read as success, the NEW rollback point became caps-less too,
+  and the next TUN start crash-looped until a manual setcap. Now: the
+  caps state is checked around every swap, a passwordless sudo setcap
+  is attempted, and a remaining loss surfaces in a named desktop
+  notification + print with the exact command. The rollback restore is
+  an atomic rename as well (copy2 onto the running exe is ETXTBSY).
+- tests 111/111.
+
 ## v1.13.21 — round-4 close: linux CI gate green + root-setup home hardening (2026-12-21)
 
 - The linux-install CI workflow is GREEN end-to-end: served-parity fetch
