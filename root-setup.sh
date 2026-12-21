@@ -4,7 +4,14 @@
 #      sudo bash ~/.doroga/root-setup.sh --zapret       (core + zapret, strictly manual)
 set -euo pipefail
 
-APP="$HOME/.doroga"
+# the app dir belongs to the INVOKING USER, never to the sudo HOME
+# policy: under a always_set_home sudoers $HOME would be /root and every
+# path below would silently target a nonexistent /root/.doroga
+USER_HOME="$HOME"
+if [ "$(id -u)" = "0" ] && [ -n "${SUDO_USER:-}" ]; then
+    USER_HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+fi
+APP="$USER_HOME/.doroga"
 WANT_ZAPRET=0
 for a in "$@"; do
     case "$a" in
@@ -13,7 +20,7 @@ for a in "$@"; do
     esac
 done
 
-VPS_IP=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.doroga/hosts.json')))['vps'])" 2>/dev/null || true)
+VPS_IP=$(python3 -c "import json;print(json.load(open('$USER_HOME/.doroga/hosts.json'))['vps'])" 2>/dev/null || true)
 if [ -z "$VPS_IP" ]; then
     printf "VPS IP: "
     read -r VPS_IP

@@ -843,6 +843,9 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertGreater(di, 0)
         self.assertLess(di, rs.find('if [ "$WANT_ZAPRET" = "0" ]'),
                         'reality-direct must NOT be gated behind --zapret')
+        self.assertIn('SUDO_USER', rs,
+                      'root-setup must resolve the app dir from the invoking '
+                      'user, not the sudo HOME policy')
         self.assertIn('doroga-reality-direct.service', rs)
         self.assertIn('mangle - 1', rs)
         self.assertIn('0x00002024', rs)
