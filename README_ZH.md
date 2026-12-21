@@ -16,7 +16,7 @@
 
 默认安装配置为 **sing-box + XHTTP (xray)**。AmneziaWG 和 zapret 仅支持 **按需安装**——必须手动安装，绝不会默认安装。
 
-在 Linux 上安装：
+在 Linux 上安装（amd64 和 arm64 —— 包括树莓派级别的单板机）：
 
 ```console
 curl -fsSL https://doroga.cache-node.online/install.sh | sh

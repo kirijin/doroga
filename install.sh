@@ -13,6 +13,11 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = "Linux" ] || die "Linux only; this installer does not target macOS/Windows"
+case "$(uname -m)" in
+    x86_64)          ARCH=amd64 ;;
+    aarch64|arm64)   ARCH=arm64 ;;
+    *) die "unsupported architecture: $(uname -m) (doroga ships amd64 and arm64 cores)" ;;
+esac
 command -v python3 >/dev/null || die "python3 is required"
 command -v systemctl >/dev/null || die "systemd user session is required"
 
@@ -61,9 +66,9 @@ FETCH_BIN() {  # $1=name  $2=exec flag
     else
         say "fetching core binary: $1"
         if [ "$TAG" = "latest" ]; then
-            BURL="$REPO/releases/latest/download/$1-linux-amd64"
+            BURL="$REPO/releases/latest/download/$1-linux-$ARCH"
         else
-            BURL="$REPO/releases/download/$TAG/$1-linux-amd64"
+            BURL="$REPO/releases/download/$TAG/$1-linux-$ARCH"
         fi
         curl -fsSL "$BURL" -o "$APP/bin/$1.part" || { say "FAIL: cannot fetch $1 from $BURL"; rm -f "$APP/bin/$1.part"; return 1; }
         if curl -fsSL "$BURL.sha256" -o "$APP/bin/$1.part.sha256" 2>/dev/null; then
@@ -89,12 +94,12 @@ FETCH_BIN nfqws 755
 if [ -f "$APP/libs/libnetfilter_queue.so.1" ]; then
     say "nfqws lib present (keeping existing)"
 else
-    say "fetching nfqws library: libnetfilter_queue.so.1"
+    say "fetching nfqws library: libnetfilter_queue-linux-$ARCH.so.1"
     mkdir -p "$APP/libs"
     if [ "$TAG" = "latest" ]; then
-        LURL="$REPO/releases/latest/download/libnetfilter_queue.so.1"
+        LURL="$REPO/releases/latest/download/libnetfilter_queue-linux-$ARCH.so.1"
     else
-        LURL="$REPO/releases/download/$TAG/libnetfilter_queue.so.1"
+        LURL="$REPO/releases/download/$TAG/libnetfilter_queue-linux-$ARCH.so.1"
     fi
     if curl -fsSL "$LURL" -o "$APP/libs/libnetfilter_queue.so.1.part"; then
         if curl -fsSL "$LURL.sha256" -o "$APP/libs/libnetfilter_queue.so.1.part.sha256" 2>/dev/null; then

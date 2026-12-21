@@ -26,7 +26,7 @@ on top, numbered actions below (switch, deep test, strategy, engines, logs).
 The default install is **sing-box + XHTTP (xray)**. AmneziaWG and zapret are
 **on-demand only** — installed explicitly, never by default.
 
-Install on Linux:
+Install on Linux (amd64 and arm64 — Raspberry Pi-class hosts included):
 
 ```console
 curl -fsSL https://doroga.cache-node.online/install.sh | sh

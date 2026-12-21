@@ -68,7 +68,7 @@ jobs:
                       sing-box-linux-amd64 sing-box-linux-amd64.sha256 \
                       xray-linux-amd64 xray-linux-amd64.sha256 \
                       nfqws-linux-amd64 nfqws-linux-amd64.sha256 \
-                      libnetfilter_queue.so.1 libnetfilter_queue.so.1.sha256; do
+                      libnetfilter_queue-linux-amd64.so.1 libnetfilter_queue-linux-amd64.so.1.sha256; do
             fetch_asset "$side" "https://github.com/$REPO_N/releases/download/$TAG/$side" || exit 1
           done
           echo "all linux assets present (+sidecars) for $TAG"
@@ -187,5 +187,161 @@ jobs:
           [ -e "$HOME/.doroga" ] && { echo "RESIDUE: app dir survived --purge"; fail=1; } || echo "app dir: gone"
           [ -e "$HOME/.local/bin/doroga" ] && { echo "RESIDUE: CLI symlink"; fail=1; } || echo "CLI symlink: gone"
           [ -e "$HOME/.doroga/run_enabled" ] && { echo "RESIDUE: run_enabled"; fail=1; } || true
+          [ "$fail" = "0" ] || exit 1
+          echo "leave-no-traces: verified"
+
+  install-verify-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Session gate (systemd user session must exist — linger on)
+        run: |
+          if ! systemctl --user status >/dev/null 2>&1; then
+            sudo loginctl enable-linger "$(whoami)"
+            XDG_RUNTIME_DIR="/run/user/$(id -u)"
+            export XDG_RUNTIME_DIR
+            systemctl --user status >/dev/null 2>&1 || {
+              echo "FATAL: no systemd user session even with linger"; exit 1
+            }
+          fi
+          echo "user session: ok ($(systemctl --user is-system-operation 2>/dev/null || echo alive))"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          case "$(uname -m)" in aarch64) echo "arch: arm64 native runner";; *) echo "FATAL: not an arm64 runner: $(uname -m)"; exit 1;; esac
+
+      - name: Derive the pinned tag from the installer (persist for the job)
+        run: |
+          TAG=$(awk -F'{' '/^TAG=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' install.sh)
+          REPO_N=$(git remote get-url origin | sed 's|https://github.com/||;s|\.git$||')
+          echo "TAG=$TAG REPO_N=$REPO_N"
+          if [ -z "$TAG" ] || [ -z "$REPO_N" ]; then
+            echo "FATAL: TAG/REPO extraction returned empty"; exit 1
+          fi
+          case "$REPO_N" in *"://"*) echo "FATAL: REPO_N malformed: $REPO_N"; exit 1;; esac
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "REPO_N=$REPO_N" >> "$GITHUB_ENV"
+
+      - name: Asset-integrity gate (tarball + arm64 cores + sidecars, per-asset wait)
+        run: |
+          fetch_asset() {
+            local i side="$1" url="$2"
+            for i in $(seq 1 30); do
+              if curl -fsSL -o "/tmp/$side" "$url"; then return 0; fi
+              echo "waiting for $side (attempt $i/30, 20s interval)"; sleep 20
+            done
+            echo "MISSING after 10m: $TAG/$side"; return 1
+          }
+          for side in doroga.tar.gz doroga.tar.gz.sha256 \
+                      sing-box-linux-arm64 sing-box-linux-arm64.sha256 \
+                      xray-linux-arm64 xray-linux-arm64.sha256 \
+                      nfqws-linux-arm64 nfqws-linux-arm64.sha256 \
+                      libnetfilter_queue-linux-arm64.so.1 libnetfilter_queue-linux-arm64.so.1.sha256; do
+            fetch_asset "$side" "https://github.com/$REPO_N/releases/download/$TAG/$side" || exit 1
+          done
+          echo "all linux-arm64 assets present (+sidecars) for $TAG"
+
+      - name: Hermetic suite (from the checkout)
+        run: |
+          python3 -m unittest test_doroga 2>&1 | tail -3
+
+      - name: Install (THE SERVED one-liner, pinned tag)
+        env:
+          DOROGA_VPS: ${{ secrets.DOROGA_VPS_IP }}
+        run: |
+          set -eo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/$REPO_N/$TAG/install.sh" -o /tmp/tagged-install.sh
+          [ -s /tmp/tagged-install.sh ] || { echo "FATAL: tagged installer empty"; exit 1; }
+          sh /tmp/tagged-install.sh
+
+      - name: Arm64 binary assertion (the cores must be aarch64 ELFs)
+        run: |
+          for b in sing-box xray nfqws; do
+            [ -x "$HOME/.doroga/bin/$b" ] || { echo "FATAL: $b missing"; exit 1; }
+            file "$HOME/.doroga/bin/$b" | grep -q "ARM aarch64" \
+              || { echo "FATAL: $b is not aarch64: $(file "$HOME/.doroga/bin/$b")"; exit 1; }
+          done
+          file "$HOME/.doroga/libs/libnetfilter_queue.so.1" | grep -q "ARM aarch64" \
+            || { echo "FATAL: nfqws lib is not aarch64"; exit 1; }
+          echo "arm64 cores: verified (all four aarch64 ELFs)"
+
+      - name: Staged-inert assertion (pre-cut contract)
+        run: |
+          [ -x "$HOME/.doroga/doroga.py" ] || { echo "FATAL: CLI not deployed"; exit 1; }
+          for u in doroga.service doroga-xhttp.service; do
+            systemctl --user cat "$u" >/dev/null 2>&1 \
+              || { echo "FATAL: unit $u not staged"; exit 1; }
+          done
+          [ -f "$HOME/.doroga/run_enabled" ] && { echo "FATAL: run_enabled exists pre-cut"; exit 1; }
+          active=$(systemctl --user is-active doroga.service || true)
+          [ "$active" = "active" ] && { echo "FATAL: core started pre-cut"; exit 1; }
+          echo "staged inert: units present, core not started, no run_enabled"
+
+      - name: Build, THE CUT, core answering, smoke (exit IP through the tunnel)
+        env:
+          DOROGA_VPS: ${{ secrets.DOROGA_VPS_IP }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          doroga build 2>&1 | tail -3
+          doroga install 2>&1 | tail -3
+          sleep 3
+          active=$(systemctl --user is-active doroga.service || true)
+          [ "$active" = "active" ] || { echo "FATAL: core not active after the cut"; exit 1; }
+          echo "core: active (post-cut)"
+          curl -s --max-time 5 http://127.0.0.1:9097/version | head -c 120; echo
+          ipo=$(curl -s --max-time 20 -x socks5h://127.0.0.1:20808 https://api.ipify.org || true)
+          echo "exit IP via tunnel: $ipo"
+          [ -n "$ipo" ] || { echo "FATAL: no exit IP through the tunnel"; exit 1; }
+
+  uninstall-verify-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    needs: install-verify-arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Derive the pinned tag (GITHUB_ENV does NOT cross jobs)
+        run: |
+          TAG=$(awk -F'{' '/^TAG=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' install.sh)
+          REPO_N=$(git remote get-url origin | sed 's|https://github.com/||;s|\.git$||')
+          [ -n "$TAG" ] || { echo "FATAL: TAG extraction empty"; exit 1; }
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "REPO_N=$REPO_N" >> "$GITHUB_ENV"
+
+      - name: Session gate (systemd user session must exist — linger on)
+        run: |
+          if ! systemctl --user status >/dev/null 2>&1; then
+            sudo loginctl enable-linger "$(whoami)"
+            XDG_RUNTIME_DIR="/run/user/$(id -u)"
+            export XDG_RUNTIME_DIR
+            systemctl --user status >/dev/null 2>&1 || { echo "FATAL: no user session"; exit 1; }
+          fi
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+
+      - name: Install, THE CUT, then --purge teardown
+        env:
+          DOROGA_VPS: ${{ secrets.DOROGA_VPS_IP }}
+        run: |
+          set -eo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/$REPO_N/$TAG/install.sh" -o /tmp/tagged-install.sh
+          [ -s /tmp/tagged-install.sh ] || { echo "FATAL: tagged installer empty"; exit 1; }
+          sh /tmp/tagged-install.sh
+          export PATH="$HOME/.local/bin:$PATH"
+          doroga build >/dev/null 2>&1
+          doroga install >/dev/null 2>&1
+          sleep 2
+          [ "$(systemctl --user is-active doroga.service || true)" = "active" ] \
+            || { echo "FATAL: core not active pre-teardown"; exit 1; }
+          doroga uninstall --purge 2>&1 | tail -4
+
+      - name: Residue audit (leave-no-traces)
+        run: |
+          fail=0
+          if systemctl --user list-unit-files 'doroga-*' --no-legend 2>/dev/null | grep -q .; then
+            echo "RESIDUE: user units remain"; systemctl --user list-unit-files 'doroga-*' --no-legend; fail=1
+          else echo "user units: clean"; fi
+          ls "$HOME/.config/systemd/user/"doroga* 2>/dev/null && { echo "RESIDUE: unit files"; fail=1; } || echo "unit files: clean"
+          [ -e "$HOME/.doroga" ] && { echo "RESIDUE: app dir survived --purge"; fail=1; } || echo "app dir: gone"
+          [ -e "$HOME/.local/bin/doroga" ] && { echo "RESIDUE: CLI symlink"; fail=1; } || echo "CLI symlink: gone"
           [ "$fail" = "0" ] || exit 1
           echo "leave-no-traces: verified"

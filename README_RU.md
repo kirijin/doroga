@@ -26,7 +26,7 @@
 По умолчанию устанавливаются **sing-box + XHTTP (xray)**. AmneziaWG и zapret доступны **только по
 запросу** — их нужно устанавливать вручную, по умолчанию они не устанавливаются.
 
-Установка в Linux:
+Установка в Linux (amd64 и arm64 — включая одноплатники класса Raspberry Pi):
 
 ```console
 curl -fsSL https://doroga.cache-node.online/install.sh | sh
