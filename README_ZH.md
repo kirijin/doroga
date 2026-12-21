@@ -22,7 +22,7 @@
 curl -fsSL https://doroga.cache-node.online/install.sh | sh
 ```
 
-安装程序会指定一个经过审核的发布标签。设置为 `DOROGA_TAG=latest` 可覆盖该标签。无域形式 `curl -fsSL doroga.cache-node.online | sh` 也会调用相同的脚本。
+安装程序会指定一个经过审核的发布标签。设置为 `DOROGA_TAG=latest` 可覆盖该标签。无域形式 `curl -fsSL doroga.cache-node.online | sh` 在 Linux 和 macOS 上均可使用：服务端引导脚本会检测操作系统并运行相应的安装程序。PowerShell 客户端则会获得 Windows 脚本。
 
 默认路径中唯一的根文件是 TUN 文件权限，一个 sudo 提示符：
 
@@ -321,7 +321,13 @@ doroga uninstall --purge    # complete leave-no-traces: user units +
 
 ## macOS
 
-`bash <(curl -fsSL https://doroga.cache-node.online/mac)` — 基于 frs-mac 规范构建的原生安装程序：
+单行命令（裸域名会自动检测操作系统）：
+
+```console
+curl -fsSL https://doroga.cache-node.online | sh
+```
+
+或者显式形式 `bash <(curl -fsSL https://doroga.cache-node.online/mac)` — 基于 frs-mac 规范构建的原生安装程序：
 
 - 已固定且经过审计的发布版本 + **针对每个的 SHA256 侧车文件验证
 artifact**（tarball、sing-box fork darwin 构建版、xray darwin）
@@ -343,8 +349,10 @@ darwin sing-box 二进制文件是基于源代码编译的 amnezia-box 分支（
 原生 Windows 安装程序（PowerShell 5.1 及以上版本，核心部分无需管理员权限，仅在安装可选的 zapret WinDivert 驱动程序时会出现一次 UAC 提示）：
 
 ```console
-powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online/win | iex"
+powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online | iex"
 ```
+
+裸域名会检测客户端类型：PowerShell 获取的正是这个脚本。显式形式则直接指向 `/win`。
 
 提供内容：fork sing-box.exe（支持 AWG）+ xray.exe、完整的通用导入和分层界面，以及替代 systemd 单元（units）的计划任务。 对于 DPI 层，它随附了 Flowseal 的 Windows zapret（winws2.exe + WinDivert）。它仅对 AWG UDP 通道进行脱同步处理，绝不会对 REALITY 端口进行脱同步。Linux doroga 则保留了 bol-van 的 Linux zapret 原样不变。
 

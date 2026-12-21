@@ -33,8 +33,9 @@ curl -fsSL https://doroga.cache-node.online/install.sh | sh
 ```
 
 The installer pins an audited release tag. Set `DOROGA_TAG=latest` to override.
-The bare-domain form `curl -fsSL doroga.cache-node.online | sh` serves the
-same script.
+The bare-domain form `curl -fsSL doroga.cache-node.online | sh` works on both
+Linux and macOS: the served bootstrap detects the OS and runs the right
+installer. PowerShell clients get the Windows script instead.
 
 The only root matter in the default path is TUN file capabilities, one
 sudo prompt:
@@ -410,8 +411,14 @@ the tarball survives at `~/doroga-config-backup-<uid>.tar.gz`.
 
 ## macOS
 
-`bash <(curl -fsSL https://doroga.cache-node.online/mac)` — a native
-installer built on the frs-mac discipline:
+One-liner (the bare domain branches on the OS):
+
+```console
+curl -fsSL https://doroga.cache-node.online | sh
+```
+
+Or the explicit form, `bash <(curl -fsSL https://doroga.cache-node.online/mac)`
+— a native installer built on the frs-mac discipline:
 
 - pinned audited release + **sha256 sidecar verification for EVERY
   artifact** (tarball, sing-box fork darwin build, xray darwin)
@@ -441,8 +448,11 @@ Native Windows installer (PowerShell 5.1+, no admin required for the
 core, one UAC prompt only for the optional zapret WinDivert driver):
 
 ```console
-powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online/win | iex"
+powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online | iex"
 ```
+
+The bare domain sniffs the client: PowerShell gets this script. The
+explicit form targets `/win` directly.
 
 What it delivers: fork sing-box.exe (AWG-capable) + xray.exe, the full
 universal-import and tier surface, and scheduled tasks instead of
