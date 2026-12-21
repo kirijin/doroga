@@ -82,15 +82,23 @@ jobs:
           DOROGA_VPS: ${{ secrets.DOROGA_VPS_IP }}
         run: |
           set -eo pipefail
-          # the canonical URL users are told to run — this exercises the
-          # serving chain AND the installer in one pass. Fetch-to-FILE:
-          # `curl | sh` with the edge 403ing a runner's curl runs sh on
-          # EMPTY stdin, which exits 0 — a green step with NOTHING
-          # installed (v1.13.19's third linux run died of exactly this).
-          # The UA unblocks the edge's datacenter-IP bot rule.
-          curl -fsSL -A "Mozilla/5.0" https://doroga.cache-node.online/install.sh -o /tmp/doroga-install.sh
-          [ -s /tmp/doroga-install.sh ] || { echo "FATAL: served installer empty"; exit 1; }
-          sh /tmp/doroga-install.sh
+          # run the TAGGED installer; assert SERVED parity when the edge
+          # lets the fetch through. The edge 403s datacenter-IP curl by
+          # TLS/UA fingerprint (v1.13.19: both UA and 2>&1 tricks failed
+          # on ubuntu runners; the mac runner range passes) — a user on a
+          # residential IP gets the served copy, CI runs the tagged one.
+          # NEVER `curl | sh` here: an edge 403 runs sh on EMPTY stdin,
+          # which exits 0 — a green step with nothing installed.
+          curl -fsSL -A "Mozilla/5.0" https://doroga.cache-node.online/install.sh -o /tmp/served-install.sh 2>/dev/null \
+            || echo "warn: served copy unfetchable from this runner (edge bot rule) — parity not asserted"
+          curl -fsSL "https://raw.githubusercontent.com/$REPO_N/$TAG/install.sh" -o /tmp/tagged-install.sh
+          [ -s /tmp/tagged-install.sh ] || { echo "FATAL: tagged installer empty"; exit 1; }
+          if [ -s /tmp/served-install.sh ]; then
+            cmp -s /tmp/served-install.sh /tmp/tagged-install.sh \
+              || { echo "FATAL: served installer differs from the tagged copy"; exit 1; }
+            echo "served == tagged install.sh (byte parity)"
+          fi
+          sh /tmp/tagged-install.sh
 
       - name: Staged-inert assertion (pre-cut contract)
         run: |
@@ -144,9 +152,9 @@ jobs:
           DOROGA_VPS: ${{ secrets.DOROGA_VPS_IP }}
         run: |
           set -eo pipefail
-          curl -fsSL -A "Mozilla/5.0" https://doroga.cache-node.online/install.sh -o /tmp/doroga-install.sh
-          [ -s /tmp/doroga-install.sh ] || { echo "FATAL: served installer empty"; exit 1; }
-          sh /tmp/doroga-install.sh
+          curl -fsSL "https://raw.githubusercontent.com/$REPO_N/$TAG/install.sh" -o /tmp/tagged-install.sh
+          [ -s /tmp/tagged-install.sh ] || { echo "FATAL: tagged installer empty"; exit 1; }
+          sh /tmp/tagged-install.sh
           export PATH="$HOME/.local/bin:$PATH"
           doroga build >/dev/null 2>&1
           doroga install >/dev/null 2>&1
