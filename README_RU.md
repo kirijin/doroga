@@ -435,7 +435,8 @@ with_clash_api, with_utls, with_gvisor), arm64 + amd64. Xray — официал�
 ## Windows
 
 Нативный установщик Windows (PowerShell 5.1+). Ядру права администратора не нужны. Одно окно
-UAC — только для опционального драйвера WinDivert от zapret:
+UAC — только для опционального драйвера WinDivert от zapret. Ядра поставляются только в
+amd64; на ARM64 Windows они устанавливаются и работают через эмуляцию x64:
 
 ```console
 powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online | iex"

@@ -445,7 +445,9 @@ amd64. Xray is the official darwin build, pinned, digest-matched.
 ## Windows
 
 Native Windows installer (PowerShell 5.1+, no admin required for the
-core, one UAC prompt only for the optional zapret WinDivert driver):
+core, one UAC prompt only for the optional zapret WinDivert driver).
+Cores ship amd64-only; on ARM64 Windows they install and run via
+Windows x64 emulation:
 
 ```console
 powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online | iex"

@@ -346,7 +346,7 @@ darwin sing-box 二进制文件是基于源代码编译的 amnezia-box 分支（
 
 ## Windows
 
-原生 Windows 安装程序（PowerShell 5.1 及以上版本，核心部分无需管理员权限，仅在安装可选的 zapret WinDivert 驱动程序时会出现一次 UAC 提示）：
+原生 Windows 安装程序（PowerShell 5.1 及以上版本，核心部分无需管理员权限，仅在安装可选的 zapret WinDivert 驱动程序时会出现一次 UAC 提示）。核心仅提供 amd64 版本；在 ARM64 Windows 上，它们通过 Windows x64 模拟安装并运行：
 
 ```console
 powershell -ExecutionPolicy Bypass -Command "irm https://doroga.cache-node.online | iex"

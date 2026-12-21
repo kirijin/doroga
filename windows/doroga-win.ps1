@@ -34,6 +34,7 @@ if ($env:PROCESSOR_ARCHITECTURE) {
   $Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 } else { Fail "PROCESSOR_ARCHITECTURE not set" }
 Ok ("arch: " + $Arch)
+if ($Arch -eq 'arm64') { Ok ("arm64 Windows: installing amd64 cores (they run via Windows x64 emulation)") }
 $py = $null
 $pyArgs = @()
 try { $pyL = Get-Command py -ErrorAction SilentlyContinue } catch { $pyL = $null }
