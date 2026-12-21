@@ -16,6 +16,30 @@ refresh hourly. When a transport dies to censorship, the watchdog escalates to
 the next alive one and quietly returns when the first recovers. Emergency tuning lives in a
 strategy menu, not in config files.
 
+## Install
+
+One command per platform. Each link detects the OS and the CPU; the
+installer pins an audited release tag.
+
+Linux and macOS (amd64, arm64 — Raspberry Pi-class hosts included):
+
+```console
+curl -fsSL https://doroga.cache-node.online | sh
+```
+
+Windows (PowerShell; amd64 cores, ARM64 via x64 emulation):
+
+```console
+irm doroga.cache-node.online | iex
+```
+
+The bare link serves a bootstrap that branches on the OS; PowerShell
+clients get a TLS 1.2 bootstrap that runs the installer in-process.
+`DOROGA_TAG=latest` (Linux) or `DOROGA_REF=latest` (Windows) tracks main
+instead of the audited tag. zapret is never installed by default: stage
+the AWG engine with `DOROGA_AWG=1 bash install.sh`, add zapret with
+`sudo bash ~/.doroga/root-setup.sh --zapret`.
+
 ## Interactive menu
 
 See **CHANGELOG.md** for the version history.
@@ -29,17 +53,6 @@ on top, numbered actions below (switch, deep test, strategy, engines, logs).
 
 The default install is **sing-box + XHTTP (xray)**. AmneziaWG and zapret are
 **on-demand only** — installed explicitly, never by default.
-
-Install on Linux (amd64 and arm64 — Raspberry Pi-class hosts included):
-
-```console
-curl -fsSL https://doroga.cache-node.online/install.sh | sh
-```
-
-The installer pins an audited release tag. Set `DOROGA_TAG=latest` to override.
-The bare-domain form `curl -fsSL doroga.cache-node.online | sh` works on both
-Linux and macOS: the served bootstrap detects the OS and runs the right
-installer. PowerShell clients get the Windows script instead.
 
 The only root matter in the default path is TUN file capabilities, one
 sudo prompt:
@@ -415,14 +428,8 @@ the tarball survives at `~/doroga-config-backup-<uid>.tar.gz`.
 
 ## macOS
 
-One-liner (the bare domain branches on the OS):
-
-```console
-curl -fsSL https://doroga.cache-node.online | sh
-```
-
-Or the explicit form, `bash <(curl -fsSL https://doroga.cache-node.online/mac)`
-— a native installer built on the frs-mac discipline:
+The explicit form, `bash <(curl -fsSL https://doroga.cache-node.online/mac)`,
+is a native installer built on the frs-mac discipline:
 
 - pinned audited release + **sha256 sidecar verification for EVERY
   artifact** (tarball, sing-box fork darwin build, xray darwin)
@@ -451,17 +458,9 @@ amd64. Xray is the official darwin build, pinned, digest-matched.
 Native Windows installer (PowerShell 5.1+, no admin required for the
 core, one UAC prompt only for the optional zapret WinDivert driver).
 Cores ship amd64-only; on ARM64 Windows they install and run via
-Windows x64 emulation:
-
-```console
-irm doroga.cache-node.online | iex
-```
-
-The link sniffs the client: PowerShell gets a small bootstrap that forces
-TLS 1.2, fetches the installer from the same origin, and runs it
-in-process (no file, so the default ExecutionPolicy never applies). The
-wrapped `powershell -ExecutionPolicy Bypass -Command "irm ..." | iex`
-form covers a cmd.exe entry point; `/win` targets the installer directly.
+Windows x64 emulation. From cmd.exe, use the wrapped form
+`powershell -ExecutionPolicy Bypass -Command "irm ... | iex"`;
+`/win` targets the installer directly.
 
 What it delivers: fork sing-box.exe (AWG-capable) + xray.exe, the full
 universal-import and tier surface, and scheduled tasks instead of

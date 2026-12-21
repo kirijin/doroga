@@ -16,17 +16,27 @@
 
 运行 **`doroga`**（不带参数）以显示全屏菜单——顶部显示实时层级健康状态，下方为编号操作（切换、深度测试、策略、引擎、日志）。`q` 退出。空输入可刷新状态。所有选项均已预设连接。
 
+## 安装
+
+每个平台一条命令。每个链接都会自动检测操作系统和 CPU；安装程序固定一个经过审核的发布标签。
+
+Linux 和 macOS（amd64、arm64 —— 包括树莓派级别的单板机）：
+
+```console
+curl -fsSL https://doroga.cache-node.online | sh
+```
+
+Windows（PowerShell；amd64 核心，ARM64 通过 x64 模拟运行）：
+
+```console
+irm doroga.cache-node.online | iex
+```
+
+裸链接会提供一个小型引导脚本，按操作系统进行分支；PowerShell 客户端获得的引导脚本会强制启用 TLS 1.2，并在进程内运行安装程序。`DOROGA_TAG=latest`（Linux）或 `DOROGA_REF=latest`（Windows）跟踪 main 而非审核标签。zapret 绝不会默认安装：AWG 引擎用 `DOROGA_AWG=1 bash install.sh` 安装，zapret 用 `sudo bash ~/.doroga/root-setup.sh --zapret` 安装。
+
 ## 快速入门
 
 默认安装配置为 **sing-box + XHTTP (xray)**。AmneziaWG 和 zapret 仅支持 **按需安装**——必须手动安装，绝不会默认安装。
-
-在 Linux 上安装（amd64 和 arm64 —— 包括树莓派级别的单板机）：
-
-```console
-curl -fsSL https://doroga.cache-node.online/install.sh | sh
-```
-
-安装程序会指定一个经过审核的发布标签。设置为 `DOROGA_TAG=latest` 可覆盖该标签。无域形式 `curl -fsSL doroga.cache-node.online | sh` 在 Linux 和 macOS 上均可使用：服务端引导脚本会检测操作系统并运行相应的安装程序。PowerShell 客户端则会获得 Windows 脚本。
 
 默认路径中唯一的根文件是 TUN 文件权限，一个 sudo 提示符：
 
@@ -42,7 +52,7 @@ doroga switch sb      # pick a tier: sb, awg, 4diana, us, de
 doroga status         # selector, tier health, engines
 ```
 
-> [!重要]
+> [!IMPORTANT]
 > run_enabled — 谁可以启动核心
 > `doroga start`、`doroga tun on` 和剪切序列是唯一的
 > 将 `~/.doroga/run_enabled` 设为 `~/.doroga/run_enabled` 的操作。在它存在之前，`build`
@@ -58,7 +68,7 @@ DOROGA_AWG=1 bash install.sh     # stage the AWG engine unit
 sudo bash ~/.doroga/root-setup.sh --zapret   # zapret nfqws + NFQUEUE (strictly manual)
 ```
 
-> [!重要]
+> [!IMPORTANT]
 > `doroga stop` 会导致机器处于 **无保护** 状态：流量将直接通过
 > 您的真实IP地址。
 
@@ -198,7 +208,7 @@ sudo bash ~/.doroga/root-setup.sh --zapret
 
 `nfqws`（bol-van zapret v72.13，从源代码编译而成）随后作为系统服务运行，并将**UDP 51820（AWG通道）**的数据包通过NFQUEUE进行转发。伪造的数据包会干扰DPI的检测。 `disorder2` 规避了数据包重组。`autottl` 根据您的跳数距离进行自适应调整。
 
-> [!重要]
+> [!IMPORTANT]
 > zapret **仅**会导致 AWG UDP 通道出现同步错误。REALITY 端口（8443 XHTTP
 > / 8444 TCP）被有意排除在外。`fake,disorder2+badseq`
 > split 会破坏原始的 REALITY ClientHello。随后的新握手会失败
@@ -240,7 +250,7 @@ doroga reality-direct install    # (re)run root-setup.sh
 doroga reality-direct remove     # sudo systemctl disable --now the unit
 ```
 
-> [!重要]
+> [!IMPORTANT]
 > 绝不能将 `zapret` 不同步设置应用于 REALITY 端口——它
 > 会篡改原始的 ClientHello（参见 zapret 部分）。REALITY 依然有效
 > 通过直接连接，而不是通过脱同步。
@@ -325,13 +335,7 @@ doroga uninstall --purge    # complete leave-no-traces: user units +
 
 ## macOS
 
-单行命令（裸域名会自动检测操作系统）：
-
-```console
-curl -fsSL https://doroga.cache-node.online | sh
-```
-
-或者显式形式 `bash <(curl -fsSL https://doroga.cache-node.online/mac)` — 基于 frs-mac 规范构建的原生安装程序：
+显式形式 `bash <(curl -fsSL https://doroga.cache-node.online/mac)` — 基于 frs-mac 规范构建的原生安装程序：
 
 - 已固定且经过审计的发布版本 + **针对每个的 SHA256 侧车文件验证
 artifact**（tarball、sing-box fork darwin 构建版、xray darwin）
@@ -352,14 +356,9 @@ darwin sing-box 二进制文件是基于源代码编译的 amnezia-box 分支（
 
 原生 Windows 安装程序（PowerShell 5.1 及以上版本，核心部分无需管理员权限，仅在安装可选的 zapret WinDivert 驱动程序时会出现一次 UAC 提示）。核心仅提供 amd64 版本；在 ARM64 Windows 上，它们通过 Windows x64 模拟安装并运行：
 
-```console
-irm doroga.cache-node.online | iex
-```
-
-链接会检测客户端类型：PowerShell 获取的是一个小型引导脚本，它会强制启用
-TLS 1.2、从同一来源下载安装程序并在进程内运行（不生成文件，因此默认的
-ExecutionPolicy 不会生效）。`powershell -ExecutionPolicy Bypass -Command "irm ..." | iex`
-这种包装形式适用于从 cmd.exe 启动的场景；`/win` 则直接指向安装程序。
+从 cmd.exe 启动时，请使用包装形式
+`powershell -ExecutionPolicy Bypass -Command "irm ... | iex"`；
+`/win` 则直接指向安装程序。
 
 提供内容：fork sing-box.exe（支持 AWG）+ xray.exe、完整的通用导入和分层界面，以及替代 systemd 单元（units）的计划任务。 对于 DPI 层，它随附了 Flowseal 的 Windows zapret（winws2.exe + WinDivert）。它仅对 AWG UDP 通道进行脱同步处理，绝不会对 REALITY 端口进行脱同步。Linux doroga 则保留了 bol-van 的 Linux zapret 原样不变。
 

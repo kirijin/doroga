@@ -25,21 +25,34 @@
 уровней, снизу — пронумерованные действия (переключение, глубокая проверка, стратегия, движки,
 журналы). `q` — выход. Пустой ввод обновляет состояние. Все пункты подключены.
 
+## Установка
+
+Одна команда на платформу. Каждая ссылка определяет ОС и архитектуру;
+установщик привязывает тег проверенной версии.
+
+Linux и macOS (amd64, arm64 — включая одноплатники класса Raspberry Pi):
+
+```console
+curl -fsSL https://doroga.cache-node.online | sh
+```
+
+Windows (PowerShell; ядра amd64, на ARM64 — через эмуляцию x64):
+
+```console
+irm doroga.cache-node.online | iex
+```
+
+Голая ссылка отдаёт бутстрап, который ветвится по ОС; клиенты PowerShell
+получают бутстрап, включающий TLS 1.2 и запускающий установщик внутри
+процесса. `DOROGA_TAG=latest` (Linux) или `DOROGA_REF=latest` (Windows)
+следят за main вместо проверенного тега. zapret никогда не ставится по
+умолчанию: движок AWG — `DOROGA_AWG=1 bash install.sh`, zapret —
+`sudo bash ~/.doroga/root-setup.sh --zapret`.
+
 ## Краткое руководство
 
 По умолчанию устанавливаются **sing-box + XHTTP (xray)**. AmneziaWG и zapret доступны **только по
 запросу** — их нужно устанавливать вручную, по умолчанию они не устанавливаются.
-
-Установка в Linux (amd64 и arm64 — включая одноплатники класса Raspberry Pi):
-
-```console
-curl -fsSL https://doroga.cache-node.online/install.sh | sh
-```
-
-Установщик привязывает тег проверенной версии. Чтобы переопределить его, установите значение
-`DOROGA_TAG=latest`. Форма для отдельного домена `curl -fsSL doroga.cache-node.online | sh` работает
-и на Linux, и на macOS: серверный бутстрап определяет ОС и запускает нужный
-установщик. Клиенты PowerShell получают скрипт Windows.
 
 Единственное корневое действие в базовом пути — права на файл TUN, один
 запрос sudo:
@@ -405,13 +418,7 @@ doroga uninstall --purge    # полная зачистка без следов:
 
 ## macOS
 
-Однострочник (голый домен сам определяет ОС):
-
-```console
-curl -fsSL https://doroga.cache-node.online | sh
-```
-
-Либо явная форма, `bash <(curl -fsSL https://doroga.cache-node.online/mac)` — нативный установщик, созданный на основе
+Явная форма, `bash <(curl -fsSL https://doroga.cache-node.online/mac)` — нативный установщик, созданный на основе
 дисциплины frs-mac:
 
 - закреплённая проверенная версия + **проверка с помощью SHA256-файла sidecar для КАЖДОГО
@@ -440,17 +447,10 @@ with_clash_api, with_utls, with_gvisor), arm64 + amd64. Xray — официал�
 
 Нативный установщик Windows (PowerShell 5.1+). Ядру права администратора не нужны. Одно окно
 UAC — только для опционального драйвера WinDivert от zapret. Ядра поставляются только в
-amd64; на ARM64 Windows они устанавливаются и работают через эмуляцию x64:
-
-```console
-irm doroga.cache-node.online | iex
-```
-
-Ссылка определяет клиента: PowerShell получает небольшой бутстрап, который
-включает TLS 1.2, скачивает установщик с того же источника и запускает его
-внутри процесса (без файла — стандартная ExecutionPolicy не применяется).
-Форма `powershell -ExecutionPolicy Bypass -Command "irm ..." | iex`
-покрывает запуск из cmd.exe; `/win` обращается к установщику напрямую.
+amd64; на ARM64 Windows они устанавливаются и работают через эмуляцию x64.
+Из cmd.exe используйте форму-обёртку
+`powershell -ExecutionPolicy Bypass -Command "irm ... | iex"`;
+`/win` обращается к установщику напрямую.
 
 Внутри: форк sing-box.exe (AWG) + xray.exe, весь универсальный импорт и уровни, а вместо юнитов
 systemd — запланированные задачи. Для DPI-слоя — Windows zapret от Flowseal (winws2.exe +
