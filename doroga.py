@@ -39,7 +39,7 @@ Subcommands:
   reality-direct status|install|remove|refresh  REALITY direct unit (root-setup core)
   revert                  restore the last working config (build undo)
 """
-import base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
+import base64, contextlib, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -886,7 +886,47 @@ def cmd_sub(args):
         return
 
 
+@contextlib.contextmanager
+def _build_lock(timeout=60.0):
+    """Serialize builds: eight call sites reach cmd_build and two racing
+    processes could land the older config via os.replace. flock on unix,
+    msvcrt on Windows; both release on process death, so no stale locks."""
+    path = os.path.join(APP, 'build.lock')
+    fd = os.open(path, os.O_CREAT | os.O_RDWR)
+    deadline = time.time() + timeout
+    while True:
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if time.time() > deadline:
+                os.close(fd)
+                raise SystemExit('build: another build is already running (waited %ss)' % timeout)
+            time.sleep(0.25)
+    try:
+        yield
+    finally:
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                os.lseek(fd, 0, 0)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
 def cmd_build(force=False):
+    with _build_lock():
+        _cmd_build(force)
+
+def _cmd_build(force=False):
     os.makedirs(RULES, exist_ok=True)
     _lp = _local_ports()
     """force=True applies immediately even with a working connection (explicit user action)."""

@@ -57,6 +57,23 @@ jobs:
           done
           echo "assets present for $REF"
 
+      - name: Served parity (win + win-boot vs the tagged copies; edge 403 tolerated)
+        shell: powershell
+        run: |
+          $pairs = @(
+            @{ served = 'https://doroga.cache-node.online/win?ci=' + $env:GITHUB_RUN_ID; local = 'windows/doroga-win.ps1' },
+            @{ served = 'https://doroga.cache-node.online/win-boot?ci=' + $env:GITHUB_RUN_ID; local = 'windows/doroga-win-boot.ps1' }
+          )
+          foreach ($p in $pairs) {
+            try { Invoke-WebRequest -Uri $p.served -OutFile $env:TEMP\served.tmp -UseBasicParsing } catch {
+              Write-Output "warn: served $($p.served) unfetchable from this runner (edge bot rule) — parity not asserted"; continue
+            }
+            $served = Get-FileHash $env:TEMP\served.tmp -Algorithm SHA256
+            $tagged = Get-FileHash $p.local -Algorithm SHA256
+            if ($served.Hash -ne $tagged.Hash) { Write-Error "FATAL: served $($p.local) differs from the tagged copy"; exit 1 }
+            Write-Output "served == tagged $($p.local) (hash parity)"
+          }
+
       - name: Install (pinned tag, real run; runner has admin + python)
         shell: powershell
         env:

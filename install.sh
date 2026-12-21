@@ -60,30 +60,41 @@ ln -sf "$APP/doroga.py" "$HOME/.local/bin/doroga" 2>/dev/null || {
     mkdir -p "$HOME/.local/bin"; ln -sf "$APP/doroga.py" "$HOME/.local/bin/doroga"; }
 
 # --- core binaries: fetch from the release assets (never overwrite existing) ---
+ELF_MACHINE() {  # $1=file -> e_machine number (62=x86-64, 183=aarch64), empty if not ELF
+    [ -f "$1" ] || return 1
+    od -An -tu2 -j18 -N2 "$1" 2>/dev/null | tr -d ' \n'
+}
 FETCH_BIN() {  # $1=name  $2=exec flag
     if [ -x "$APP/bin/$1" ]; then
-        say "core binary present: $1 (keeping existing)"
-    else
-        say "fetching core binary: $1"
-        if [ "$TAG" = "latest" ]; then
-            BURL="$REPO/releases/latest/download/$1-linux-$ARCH"
+        mach=$(ELF_MACHINE "$APP/bin/$1")
+        want=62; [ "$ARCH" = "arm64" ] && want=183
+        if [ -n "$mach" ] && [ "$mach" != "$want" ]; then
+            say "stale $1 built for another CPU (elf machine $mach, need $want) — refetching"
+            rm -f "$APP/bin/$1"
         else
-            BURL="$REPO/releases/download/$TAG/$1-linux-$ARCH"
+            say "core binary present: $1 (keeping existing)"
+            return 0
         fi
-        curl -fsSL "$BURL" -o "$APP/bin/$1.part" || { say "FAIL: cannot fetch $1 from $BURL"; rm -f "$APP/bin/$1.part"; return 1; }
-        if curl -fsSL "$BURL.sha256" -o "$APP/bin/$1.part.sha256" 2>/dev/null; then
-            awk -v p="$APP/bin/$1.part" '{print $1"  "p}' "$APP/bin/$1.part.sha256" \
-                | sha256sum -c >/dev/null \
-                || { say "FAIL: $1 sha256 mismatch"; rm -f "$APP/bin/$1.part" "$APP/bin/$1.part.sha256"; return 1; }
-            rm -f "$APP/bin/$1.part.sha256"
-            say "  $1 sha256 verified"
-        else
-            say "  warn: no sha256 sidecar for $1 (skipping verification)"
-        fi
-        mv "$APP/bin/$1.part" "$APP/bin/$1"
-        chmod "$2" "$APP/bin/$1"
-        say "  $1: $(wc -c < "$APP/bin/$1") bytes"
     fi
+    say "fetching core binary: $1"
+    if [ "$TAG" = "latest" ]; then
+        BURL="$REPO/releases/latest/download/$1-linux-$ARCH"
+    else
+        BURL="$REPO/releases/download/$TAG/$1-linux-$ARCH"
+    fi
+    curl -fsSL "$BURL" -o "$APP/bin/$1.part" || { say "FAIL: cannot fetch $1 from $BURL"; rm -f "$APP/bin/$1.part"; return 1; }
+    if curl -fsSL "$BURL.sha256" -o "$APP/bin/$1.part.sha256" 2>/dev/null; then
+        awk -v p="$APP/bin/$1.part" '{print $1"  "p}' "$APP/bin/$1.part.sha256" \
+            | sha256sum -c >/dev/null \
+            || { say "FAIL: $1 sha256 mismatch"; rm -f "$APP/bin/$1.part" "$APP/bin/$1.part.sha256"; return 1; }
+        rm -f "$APP/bin/$1.part.sha256"
+        say "  $1 sha256 verified"
+    else
+        say "  warn: no sha256 sidecar for $1 (skipping verification)"
+    fi
+    mv "$APP/bin/$1.part" "$APP/bin/$1"
+    chmod "$2" "$APP/bin/$1"
+    say "  $1: $(wc -c < "$APP/bin/$1") bytes"
     return 0
 }
 FETCH_BIN sing-box 755
@@ -92,8 +103,16 @@ FETCH_BIN nfqws 755
 
 # --- nfqws shared library (dynamic dep; the wrapper sets LD_LIBRARY_PATH) ---
 if [ -f "$APP/libs/libnetfilter_queue.so.1" ]; then
-    say "nfqws lib present (keeping existing)"
-else
+    mach=$(ELF_MACHINE "$APP/libs/libnetfilter_queue.so.1")
+    want=62; [ "$ARCH" = "arm64" ] && want=183
+    if [ -n "$mach" ] && [ "$mach" != "$want" ]; then
+        say "stale nfqws lib for another CPU (elf machine $mach, need $want) — refetching"
+        rm -f "$APP/libs/libnetfilter_queue.so.1"
+    else
+        say "nfqws lib present (keeping existing)"
+    fi
+fi
+if [ ! -f "$APP/libs/libnetfilter_queue.so.1" ]; then
     say "fetching nfqws library: libnetfilter_queue-linux-$ARCH.so.1"
     mkdir -p "$APP/libs"
     if [ "$TAG" = "latest" ]; then

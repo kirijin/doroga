@@ -1965,3 +1965,25 @@ class TestRevertUndoMechanics(unittest.TestCase):
         for label, code in mechs.items():
             self.assertIn(label, rows, f'README row missing: {label}')
             self.assertIn(code, py, f'README claims {label} but code lacks {code}')
+
+
+class TestBuildLock(unittest.TestCase):
+    """The build lock: eight call sites reach cmd_build and two racing
+    processes could land the older config via os.replace. The lock must
+    serialize holders and release cleanly (no stale locks)."""
+
+    def test_lock_serializes_and_releases(self):
+        from doroga import _build_lock
+        with _build_lock(timeout=0.5):
+            with self.assertRaises(SystemExit) as cm:
+                with _build_lock(timeout=0.5):
+                    pass
+            self.assertIn('another build is already running', str(cm.exception))
+        # after the release a re-acquire works (no stale lock)
+        with _build_lock(timeout=0.5):
+            pass
+
+    def test_lock_file_lives_in_app(self):
+        from doroga import _build_lock, APP
+        with _build_lock(timeout=0.5):
+            self.assertTrue(os.path.exists(os.path.join(APP, 'build.lock')))

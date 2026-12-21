@@ -102,6 +102,14 @@ jobs:
               || { echo "FATAL: served installer differs from the tagged copy"; exit 1; }
             echo "served == tagged install.sh (byte parity)"
           fi
+          curl -fsSL -A "Mozilla/5.0" "https://doroga.cache-node.online/?ci=$GITHUB_RUN_ID" -o /tmp/served-boot.sh 2>/dev/null \
+            || echo "warn: served bootstrap unfetchable from this runner (edge bot rule) — parity not asserted"
+          if [ -s /tmp/served-boot.sh ]; then
+            curl -fsSL "https://raw.githubusercontent.com/$REPO_N/$TAG/deploy/bootstrap.sh" -o /tmp/tagged-boot.sh
+            cmp -s /tmp/served-boot.sh /tmp/tagged-boot.sh \
+              || { echo "FATAL: served bootstrap differs from the tagged copy"; exit 1; }
+            echo "served == tagged bootstrap.sh (byte parity)"
+          fi
           sh /tmp/tagged-install.sh
 
       - name: Staged-inert assertion (pre-cut contract)
