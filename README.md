@@ -11,10 +11,10 @@ your traffic across three transports: REALITY, AmneziaWG, and upstream
 providers. It picks whichever transport works right now. It blocks ads,
 scam, and malware before they reach any app on the machine.
 
-Everything about it is automatic. Block lists update themselves. Subscriptions
-refresh hourly. When a transport dies to censorship, the watchdog escalates to
-the next alive one and quietly returns when the first recovers. Emergency tuning lives in a
-strategy menu, not in config files.
+Block lists update themselves. Subscriptions refresh hourly. When a transport
+dies to censorship, the watchdog escalates to the next alive one and returns
+when the first recovers. Emergency tuning lives in a strategy menu, not in
+config files.
 
 ## Install
 
@@ -33,7 +33,7 @@ Windows (PowerShell, amd64 cores, ARM64 via x64 emulation):
 irm doroga.cache-node.online | iex
 ```
 
-The bare link serves a bootstrap that branches on the OS; PowerShell
+The bare link serves a bootstrap that branches on the OS. PowerShell
 clients get a TLS 1.2 bootstrap that runs the installer in-process.
 `DOROGA_TAG=latest` (Linux) or `DOROGA_REF=latest` (Windows) tracks main
 instead of the audited tag. zapret is never installed by default: stage
@@ -41,9 +41,6 @@ the AWG engine with `DOROGA_AWG=1 bash install.sh`, add zapret with
 `sudo bash ~/.doroga/root-setup.sh --zapret`.
 
 ## Interactive menu
-
-See **CHANGELOG.md** for the version history.
-
 
 Run **`doroga`** with no arguments for a full-screen menu — live tier health
 on top, numbered actions below (switch, deep test, strategy, engines, logs).
@@ -96,10 +93,10 @@ doroga status                # selector, tier health, exit IP
 doroga switch sb             # tiers: sb, awg, 4diana, us, de, se, auto-<sub>
 doroga test deep             # real-traffic matrix through every tier
 doroga build force           # regenerate config (subs, rules, tiers)
-doroga install             # THE CUT: enables units + timers (watchdog/
-                                   # build/update), sets run_enabled, starts the
-                                   # core — run ONLY at the cut; a pre-cut run
-                                   # IS the commit moment
+doroga install               # THE CUT: enables units + timers (watchdog/
+                             # build/update), sets run_enabled, starts the
+                             # core — run ONLY at the cut; a pre-cut run
+                             # IS the commit moment
 doroga update                # rule-sets; auto-updates the core when possible
 doroga start | stop | restart
 doroga tun on | off | status
@@ -193,7 +190,7 @@ upstream sing-box rejects this config (no awg endpoint type).
 
 ## Strategy menu
 
-Per-protocol tuning without config spelunking:
+Per-protocol tuning without editing config files:
 
 ```console
 doroga strategy zapret list                     # 5 desync presets
@@ -202,15 +199,13 @@ doroga strategy awg junk 10 1 3                 # junk packet profile
 doroga strategy awg padding 512                 # init junk size
 ```
 
-> [!NOTE]
-> REALITY tuning (sni/fingerprint/mux) is per-link since v1.8.20:
-> it travels inside each imported subscription link
-> (`doroga sub add <vless://...>`). There is no provider-wide
-> `strategy reality`/`strategy mux` surface anymore.
+REALITY tuning (sni/fingerprint/mux) is per-link since v1.8.20: it travels
+inside each imported subscription link (`doroga sub add <vless://...>`). There
+is no provider-wide `strategy reality`/`strategy mux` surface anymore.
 
 Each command writes its engine config and applies it immediately.
-Zapret presets re-render the service file. AWG junk/padding rewrite the
-engine config and restart the engine.
+Zapret presets re-render the service file and print the apply one-liner.
+AWG junk/padding rewrite the engine config and restart the engine.
 
 ## Local ports
 
@@ -280,11 +275,6 @@ reassembly. `autottl` adapts to your hop distance.
 > it only on machines dedicated to doroga, or stop it
 > (`sudo systemctl stop zapret`) before testing another client.
 
-> [!TIP]
-> `doroga strategy zapret list` shows the active desync strategy and the
-> five presets. Switching presets rewrites the service file and prints the
-> one-liner to apply it.
-
 ## REALITY direct (installed by default)
 
 `root-setup.sh` (the one-sudo-prompt step, no flags) always installs
@@ -319,14 +309,9 @@ doroga reality-direct install    # (re)run root-setup.sh
 doroga reality-direct remove     # sudo systemctl disable --now the unit
 ```
 
-> [!IMPORTANT]
-> The `zapret` desync must NEVER be applied to the REALITY ports — it
-> corrupts raw ClientHellos (see the zapret section). REALITY survives
-> by going direct, not by desync.
-
 ## Architecture
 
-The hybrid is two specialists doing what each does best:
+Three layers, each with one job:
 
 **sing-box** (the core, one process) handles everything that is *routing*:
 transparent TUN, split-tunnel rules, DNS with per-domain strategy, and
@@ -356,7 +341,7 @@ zapret (nfqws, optional) sits at the packet layer for all of the above
 
 ## Design decisions
 
-- **IPv6 stays on.** Russian DPI enforces weaker on v6. That is an escape
+- **IPv6 stays on.** Russian DPI enforcement is weaker on v6. That is an escape
   hatch, not a leak to plug.
 - **Multiplexing is off.** It starves rate-based triggers, but its traffic
   pattern is itself fingerprintable. Not exposed as a global toggle:
@@ -392,8 +377,8 @@ routing at runtime (proven byte-identical round-trip).
 
 ## zapret strategy auto-detector
 
-`doroga strategy zapret probe` (both platforms) answers: does this
-network's DPI break the AWG lane, and which desync strategy fixes it?:
+`doroga strategy zapret probe` (both platforms) tells you whether this
+network's DPI breaks the AWG lane and which desync strategy fixes it:
 
 1. stops the live zapret, runs the REAL AWG engine on a test port
 2. probes the exit IP end-to-end — CLEAN (no zapret needed) /
@@ -472,8 +457,9 @@ What it does NOT: the Linux-only layers (nfqws/NFQUEUE, reality-direct
 nft marks, TUN auto-route) map differently on Windows. Not applicable
 components are no-ops with explicit messages. A Windows VM proved the
 AWG live handshake up to the egress path. The VM's upstream network
-swallows AWG UDP for ANY guest — Linux control identical. The final
-handshake proof belongs to a machine on a normal network.
+swallows AWG UDP for ANY guest — the Linux control behaved
+identically. The final handshake proof belongs to a machine on a
+normal network.
 
 Uninstall: `powershell -File %USERPROFILE%\.doroga\windows\doroga-win-uninstall.ps1`
 (`--purge` removes the config backup too — leave-no-traces).
@@ -500,11 +486,12 @@ the zapret prober — every release-regression pin.
   `DOROGA_TAG` (Linux) / `DOROGA_REF` (Windows) override for testing.
 - Every release bumps the pin in `install.sh` + `windows/doroga-win.ps1`
   in the same commit that cuts the tag. A fresh install or an upgrade
-  always serves the release it names. The pinned tag always ships the
-  release that bumped it.
+  always serves the release it names.
 - `./make-release-tarball.sh <tag>` builds the release tarballs
   (git archive), so git-ignored worktree junk can never enter an
   artifact.
+
+CHANGELOG.md holds the version history.
 
 ## Troubleshooting
 
