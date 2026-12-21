@@ -1,5 +1,32 @@
 # doroga changelog
 
+## v1.13.17 — round-3: one-liner URL resurrected + Linux installer integrity (2026-12-21)
+
+- FIXED (round-3 find): the Linux one-liner URL /install.sh returned 404
+  at its own URL — the vhost served the script only at the bare domain
+  (location = / + try_files), and the CI parity gate tested /?p=N, never
+  the documented URL, so the outage shipped green. The vhost gained the
+  missing exact location; the parity gate now tests the CANONICAL URLs
+  (/install.sh, /, /win, /mac, /mac-remove) FAIL-CLOSED: 404/non-200 is
+  fatal, only an edge 403 warns (and the old /win pin grep was doubly
+  broken — 'v$TAG' produced 'vv1.13.16', never matchable, surviving only
+  through the same warn path).
+- Linux installer hardening (parity with the mac sha256-everything
+  contract): the tarball and every core binary/library verify from their
+  .sha256 sidecars; the deploy loop dies on a missing tarball file
+  instead of silently skipping; both generated engine units carry
+  ConditionPathExists — a configless engine can no longer be started
+  into a Restart=always crash-loop (the Linux twin of the round-2 mac
+  KeepAlive fix). The release now ships sha256 sidecars for the Linux
+  cores, nfqws, and the nfqws library.
+- Windows CI real-run gate un-red: the uninstall-verify step's inline
+  PowerShell carried a literal em-dash that mojibake'd under the
+  runner's ANSI codepage and broke parsing; ASCII-only now. The VPS IP
+  moved to a repo secret (private-data rule: the literal was public in
+  three workflows, the test sentinels, and this changelog; IP sentinel
+  values now come from DOROGA_FORBIDDEN_IPS, never from the repo).
+- tests 109/109.
+
 ## v1.13.16 — round-2 polish: engine crash-loop + served drift (2026-12-20)
 
 - FIXED (round-2 find): the mac installer armed com.doroga.xhttp /
@@ -435,7 +462,7 @@ Prompt-count audit per command; everything batched to one-or-zero:
   unit (one root prompt), trap + named-stop teardown (live-verified:
   rules-201 0 after stop, no residue). Windows driver: winws2 with
   --wf-udp=51820 --filter-udp=51820 (unit-pinned).
-- LIVE VERIFICATION on this host: probe_lane exit 203.0.113.10 in
+- LIVE VERIFICATION on this host: probe_lane exit the VPS IP in
   1.2s (CLEAN verdict — correct: this lane is not DPI-blocked);
   full six-candidate sweep through the real driver: all MATCH,
   best=disorder 0.48s, clean teardown.

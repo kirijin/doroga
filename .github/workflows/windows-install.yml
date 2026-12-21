@@ -46,7 +46,7 @@ jobs:
       - name: Install (pinned tag, real run; runner has admin + python)
         shell: powershell
         env:
-          DOROGA_VPS: 203.0.113.10
+          DOROGA_VPS: ${{ secrets.DOROGA_VPS_IP }}
         run: |
           & powershell -ExecutionPolicy Bypass -File windows/doroga-win.ps1 -Force
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -74,7 +74,7 @@ jobs:
       - name: Install, then run the leave-no-traces uninstaller
         shell: powershell
         env:
-          DOROGA_VPS: 203.0.113.10
+          DOROGA_VPS: ${{ secrets.DOROGA_VPS_IP }}
         run: |
           & powershell -ExecutionPolicy Bypass -File windows/doroga-win.ps1 -Force
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -88,7 +88,7 @@ jobs:
           Write-Output "tasks: clean"
           # app dir kept (no --purge) per the contract
           $root = Join-Path $env:USERPROFILE '.doroga'
-          if (Test-Path $root) { Write-Output "app dir kept (no --purge) — OK" } else { Write-Output "app dir absent" }
+          if (Test-Path $root) { Write-Output "app dir kept (no --purge) - OK" } else { Write-Output "app dir absent" }
 
       - name: Purge — leave-no-traces
         shell: powershell

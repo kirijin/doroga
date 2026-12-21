@@ -22,6 +22,12 @@ atexit.register(shutil.rmtree, _appdir, ignore_errors=True)
 
 import doroga
 
+# provider-agnosticism sentinels: the forbidden values are REAL server
+# IPs, so they live OUTSIDE this public repo (private-data rule). Export
+# DOROGA_FORBIDDEN_IPS="ip1 ip2" to enforce locally; unset -> the
+# spot-checks skip (CI carries no private data).
+FORBIDDEN_IPS = os.environ.get('DOROGA_FORBIDDEN_IPS', '').split()
+
 
 class TestUriToSingbox(unittest.TestCase):
     def test_vless_reality(self):
@@ -843,7 +849,8 @@ class TestRealityDirectSemantics(unittest.TestCase):
 
     def test_no_provider_data_in_product(self):
         """The universal-product rule: no provider names or IPs may be
-        baked into shipped files (they come from hosts.json at install)."""
+        baked into shipped files (they come from hosts.json at install).
+        IP sentinels come from DOROGA_FORBIDDEN_IPS (never this file)."""
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
         unit = open(os.path.join(self.src_dir, 'doroga-reality-direct.service')).read()
         inst = open(os.path.join(self.src_dir, 'install.sh')).read()
@@ -858,8 +865,25 @@ class TestRealityDirectSemantics(unittest.TestCase):
         cleaned = '\n'.join(lines)
         self.assertNotIn('alpha', cleaned, 'no provider name in shipped files')
         self.assertNotIn('blanc', all_txt.lower(), 'no provider name in shipped files')
-        self.assertNotIn('203.0.113.10', all_txt, 'no provider IP in shipped files')
-        self.assertNotIn('203.0.113.20', all_txt, 'no provider IP in shipped files')
+        for _ip in FORBIDDEN_IPS:
+            self.assertNotIn(_ip, all_txt, 'no provider IP in shipped files')
+
+    def test_install_hardening_pins(self):
+        """v1.13.17: the Linux installer verifies artifacts from sha256
+        sidecars (mac parity), dies on a missing tarball file instead of
+        silently skipping, and both generated engine units carry
+        ConditionPathExists (a configless engine cannot be started into
+        a Restart=always crash-loop — the Linux twin of the round-2 mac
+        KeepAlive fix)."""
+        inst = open(os.path.join(self.src_dir, 'install.sh')).read()
+        self.assertIn('release tarball is missing', inst,
+                      'deploy loop must die on missing tarball files')
+        self.assertIn('sha256sum -c', inst,
+                      'artifacts must be verified from sidecars')
+        self.assertIn('sha256 mismatch', inst,
+                      'binary fetch must fail loudly on a bad sha')
+        self.assertEqual(inst.count('ConditionPathExists'), 2,
+                         'both engine units must be configless start-proof')
 
     def test_ports_derived_not_hardcoded_in_script(self):
         rs = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
@@ -876,8 +900,8 @@ class TestRealityDirectSemantics(unittest.TestCase):
         self.assertIn('ipset generated', rs)
         self.assertIn('$VPS_IP', rs)
         ipset = open(os.path.join(self.src_dir, 'zapret-ipset')).read()
-        self.assertNotIn('203.0.113.10', ipset)
-        self.assertNotIn('203.0.113.20', ipset)
+        for _ip in FORBIDDEN_IPS:
+            self.assertNotIn(_ip, ipset)
 
     def test_generated_script_heredoc_wellformed(self):
         """v1.8.21: the derived-ports heredoc must close its $(...)
@@ -973,8 +997,8 @@ class TestRealityDirectSemantics(unittest.TestCase):
                       'dispatch must accept diana')
         # the bundle carries zero provider traces (the no-trace rule):
         # only the feed URL constant and the generic import code exist
-        self.assertNotIn('203.0.113.20', py_src)
-        self.assertNotIn('203.0.113.10', py_src)
+        for _ip in FORBIDDEN_IPS:
+            self.assertNotIn(_ip, py_src)
         # menu option 11 advertises both triggers
         self.assertIn('import 4Diana subscription', py_src)
         self.assertIn('paste your link', py_src)

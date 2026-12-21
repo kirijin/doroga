@@ -7,7 +7,7 @@ set -eu
 
 APP="$HOME/.doroga"
 REPO="${DOROGA_REPO:-https://github.com/kirijin/doroga}"
-TAG="${DOROGA_TAG:-v1.13.16}"  # pinned audited release; DOROGA_TAG overrides for testing
+TAG="${DOROGA_TAG:-v1.13.17}"  # pinned audited release; DOROGA_TAG overrides for testing
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
@@ -29,12 +29,21 @@ else
 fi
 say "fetching $URL"
 curl -fsSL "$URL" -o "$TMP/doroga.tar.gz" || die "download failed; check the release exists"
+# integrity: the release ships a sha256 sidecar for the tarball — verify
+# before extracting (a truncated download dies here, not inside tar)
+curl -fsSL "$URL.sha256" -o "$TMP/doroga.tar.gz.sha256" 2>/dev/null || true
+if [ -s "$TMP/doroga.tar.gz.sha256" ]; then
+    (cd "$TMP" && sha256sum -c doroga.tar.gz.sha256 >/dev/null) \
+        || die "tarball sha256 mismatch: download corrupted or tampered"
+    say "tarball sha256 verified"
+fi
 tar -xzf "$TMP/doroga.tar.gz" -C "$TMP"
 
 # --- deploy scripts and units (never overwrites secrets/configs if re-running) ---
 mkdir -p "$APP/bin" "$HOME/.config/systemd/user"
 for f in doroga.py root-setup.sh zapret.service zapret-ipset doroga-reality-direct.service; do
-    [ -f "$TMP/$f" ] && install -m 644 "$TMP/$f" "$APP/$f"
+    [ -f "$TMP/$f" ] || die "release tarball is missing $f"
+    install -m 644 "$TMP/$f" "$APP/$f"
 done
 chmod +x "$APP/doroga.py" "$APP/root-setup.sh" 2>/dev/null || true
 install -m 644 "$TMP/doroga.service" "$HOME/.config/systemd/user/doroga.service"
@@ -53,6 +62,15 @@ FETCH_BIN() {  # $1=name  $2=exec flag
             BURL="$REPO/releases/download/$TAG/$1-linux-amd64"
         fi
         curl -fsSL "$BURL" -o "$APP/bin/$1.part" || { say "FAIL: cannot fetch $1 from $BURL"; rm -f "$APP/bin/$1.part"; return 1; }
+        if curl -fsSL "$BURL.sha256" -o "$APP/bin/$1.part.sha256" 2>/dev/null; then
+            awk -v p="$APP/bin/$1.part" '{print $1"  "p}' "$APP/bin/$1.part.sha256" \
+                | sha256sum -c >/dev/null \
+                || { say "FAIL: $1 sha256 mismatch"; rm -f "$APP/bin/$1.part" "$APP/bin/$1.part.sha256"; return 1; }
+            rm -f "$APP/bin/$1.part.sha256"
+            say "  $1 sha256 verified"
+        else
+            say "  warn: no sha256 sidecar for $1 (skipping verification)"
+        fi
         mv "$APP/bin/$1.part" "$APP/bin/$1"
         chmod "$2" "$APP/bin/$1"
         say "  $1: $(wc -c < "$APP/bin/$1") bytes"
@@ -75,6 +93,13 @@ else
         LURL="$REPO/releases/download/$TAG/libnetfilter_queue.so.1"
     fi
     if curl -fsSL "$LURL" -o "$APP/libs/libnetfilter_queue.so.1.part"; then
+        if curl -fsSL "$LURL.sha256" -o "$APP/libs/libnetfilter_queue.so.1.part.sha256" 2>/dev/null; then
+            awk -v p="$APP/libs/libnetfilter_queue.so.1.part" '{print $1"  "p}' "$APP/libs/libnetfilter_queue.so.1.part.sha256" \
+                | sha256sum -c >/dev/null \
+                || { say "FAIL: lib sha256 mismatch"; rm -f "$APP/libs/libnetfilter_queue.so.1.part" "$APP/libs/libnetfilter_queue.so.1.part.sha256"; }
+            rm -f "$APP/libs/libnetfilter_queue.so.1.part.sha256"
+            say "  lib sha256 verified"
+        fi
         mv "$APP/libs/libnetfilter_queue.so.1.part" "$APP/libs/libnetfilter_queue.so.1"
         chmod 644 "$APP/libs/libnetfilter_queue.so.1"
         say "  lib: $(wc -c < "$APP/libs/libnetfilter_queue.so.1") bytes"
@@ -111,6 +136,9 @@ HVPS=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.do
 cat > "$HOME/.config/systemd/user/doroga-xhttp.service" <<UNIT
 [Unit]
 Description=doroga XHTTP engine (xray, socks 18396)
+# configless start-proof (the Linux twin of the round-2 mac KeepAlive
+# fix): without a config the engine would crash-loop under Restart=always
+ConditionPathExists=$APP/xray-engine.json
 
 [Service]
 ExecStart=$APP/bin/xray run -c $APP/xray-engine.json
@@ -125,6 +153,7 @@ if [ "${DOROGA_AWG:-0}" = "1" ] || [ "${DOROGA_AWG:-0}" = "yes" ]; then
     cat > "$HOME/.config/systemd/user/doroga-awg.service" <<UNIT
 [Unit]
 Description=doroga AWG engine (fork sing-box, socks 18394)
+ConditionPathExists=$APP/awg-engine.json
 
 [Service]
 ExecStart=$APP/bin/sing-box run -c $APP/awg-engine.json

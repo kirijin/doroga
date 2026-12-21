@@ -14,7 +14,7 @@ jobs:
           set +e
           bash macos/doroga-mac.sh
           export PATH="$HOME/.doroga/venv/bin:$PATH" PYTHONUNBUFFERED=1
-          export SSL_CERT_FILE="$HOME/.doroga/venv/lib/python3.15/site-packages/certifi/cacert.pem" DOROGA_VPS=203.0.113.10
+          export SSL_CERT_FILE="$HOME/.doroga/venv/lib/python3.15/site-packages/certifi/cacert.pem" DOROGA_VPS=${{ secrets.DOROGA_VPS_IP }}
           echo "=== sub diana with live output, 110s cap ==="
           "$HOME/.doroga/venv/bin/python" -u "$HOME/.doroga/doroga.py" sub diana > /tmp/diana.log 2>&1 &
           DPID=$!
