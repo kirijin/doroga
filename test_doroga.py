@@ -179,11 +179,13 @@ class TestAtomicWrite(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             target = _os.path.join(td, 'state.json')
             doroga._atomic_write(target, '{"a": 1}')
-            self.assertEqual(open(target).read(), '{"a": 1}')
+            with open(target) as f:
+                self.assertEqual(f.read(), '{"a": 1}')
             self.assertEqual(_os.stat(target).st_mode & 0o777, 0o600)
             # re-write leaves file intact (no .staged leftover)
             doroga._atomic_write(target, '{"a": 2}')
-            self.assertEqual(open(target).read(), '{"a": 2}')
+            with open(target) as f:
+                self.assertEqual(f.read(), '{"a": 2}')
             self.assertFalse(_os.path.exists(target + '.staged'))
 
 
