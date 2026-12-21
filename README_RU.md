@@ -489,7 +489,8 @@ doroga -f` следует за ядром. Движки ведут журнал�
 
 Основным ядром является [sing-box](https://github.com/SagerNet/sing-box). В форке [amnezia-
 vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box) собирается поставляемый бинарник для
-поддержки AmneziaWG. Обход DPI на уровне пакетов осуществляется с помощью [bol-
+поддержки AmneziaWG. Движок XHTTP — [XTLS/Xray-core](https://github.com/XTLS/Xray-core).
+Обход DPI на уровне пакетов осуществляется с помощью [bol-
 van/zapret](https://github.com/bol-van/zapret) (`nfqws`, скомпилированного из исходного кода).
 
 **Протоколы**

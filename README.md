@@ -500,9 +500,10 @@ own units: `doroga-awg`, `doroga-xhttp`.
 
 The main core is upstream [sing-box](https://github.com/SagerNet/sing-box). The
 [amnezia-vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box)
-fork builds the shipped binary for AmneziaWG support. Packet-level DPI evasion is
-[bol-van/zapret](https://github.com/bol-van/zapret) (`nfqws`, built from
-source).
+fork builds the shipped binary for AmneziaWG support. The XHTTP side-kick
+engine is [XTLS/Xray-core](https://github.com/XTLS/Xray-core). Packet-level
+DPI evasion is [bol-van/zapret](https://github.com/bol-van/zapret) (`nfqws`,
+built from source).
 
 **Protocols**
 

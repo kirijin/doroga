@@ -379,7 +379,8 @@ python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
 
 **核心**
 
-核心组件是上游的 [sing-box](https://github.com/SagerNet/sing-box)。[amnezia-vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box) 分支构建了用于支持 AmneziaWG 的发布版二进制文件。 数据包级别的DPI规避工具是[bol-van/zapret](https://github.com/bol-van/zapret)（`nfqws`，从源代码编译而成）。
+核心组件是上游的 [sing-box](https://github.com/SagerNet/sing-box)。[amnezia-vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box) 分支构建了用于支持 AmneziaWG 的发布版二进制文件。XHTTP 辅助引擎是
+[XTLS/Xray-core](https://github.com/XTLS/Xray-core)。数据包级别的DPI规避工具是[bol-van/zapret](https://github.com/bol-van/zapret)（`nfqws`，从源代码编译而成）。
 
 **协议**
 
