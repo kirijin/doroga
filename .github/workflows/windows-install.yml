@@ -83,7 +83,7 @@ jobs:
           '{"vps": "127.0.0.1"}' | Set-Content "$env:GITHUB_WORKSPACE\.doroga\hosts.json"
           python -m unittest test_doroga.TestWindowsShim test_doroga.TestBuildLock > $env:TEMP\suite.log 2>&1
           $ec = $LASTEXITCODE
-          Get-Content $env:TEMP\suite.log -Tail 3
+          Get-Content $env:TEMP\suite.log -Tail 30
           exit $ec
 
       - name: Install (pinned tag, real run; runner has admin + python)
