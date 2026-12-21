@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <rect width="1280" height="640" fill="#141618"/>
+  <!-- the marking runs past the frame -->
+  <g transform="translate(0,606)">
+    <line x1="0" y1="0" x2="1280" y2="0" stroke="#f4f2ec" stroke-width="34"
+          stroke-dasharray="92 56"/>
+    <line x1="620" y1="0" x2="712" y2="0" stroke="#e8b43c" stroke-width="34"/>
+  </g>
+  <!-- the Д, painted large on the right -->
+  <g transform="translate(660,-13) scale(1.30)">
+    <path d="M152 104 H360 L448 340 V408 H384 V340 H128 V408 H64 V340 Z"
+          fill="none" stroke="#f4f2ec" stroke-width="34"
+          stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="152" y1="222" x2="350" y2="222" stroke="#f4f2ec"
+          stroke-width="30" stroke-dasharray="46 30"/>
+    <line x1="228" y1="222" x2="274" y2="222" stroke="#e8b43c" stroke-width="30"/>
+  </g>
+  <!-- wordmark + signature divider -->
+  <text x="96" y="296" font-family="Oswald" font-weight="500" font-size="150"
+        fill="#f4f2ec">doroga</text>
+  <g transform="translate(96,352)">
+    <line x1="0" y1="0" x2="284" y2="0" stroke="#f4f2ec" stroke-width="18"
+          stroke-dasharray="46 30"/>
+    <line x1="76" y1="0" x2="122" y2="0" stroke="#e8b43c" stroke-width="18"/>
+  </g>
+  <text x="96" y="436" font-family="Oswald" font-weight="400" font-size="46"
+        fill="#b9b7b0">DPI-resistant VPN</text>
+  <text x="96" y="502" font-family="Oswald" font-weight="400" font-size="32"
+        fill="#7d7b76">Linux &#183; macOS &#183; Windows &#183; arm64</text>
+</svg>

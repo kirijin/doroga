@@ -2,6 +2,10 @@
 
 [Русский](README_RU.md) | [中文](README_ZH.md)
 
+<p align="center">
+  <img src="assets/icon.svg" width="128" alt="doroga">
+</p>
+
 **Headless VPN stack that survives Russian DPI.** One control plane routes
 your traffic across three transports: REALITY, AmneziaWG, and upstream
 providers. It picks whichever transport works right now. It blocks ads,

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="100" fill="#1a1c1f"/>
+  <!-- Д drawn as roadway edges -->
+  <path d="M152 104 H360 L448 340 V408 H384 V340 H128 V408 H64 V340 Z"
+        fill="none" stroke="#f4f2ec" stroke-width="34"
+        stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- the lane line: dashed crossbar, one working lane -->
+  <line x1="152" y1="222" x2="350" y2="222" stroke="#f4f2ec"
+        stroke-width="30" stroke-dasharray="46 30" stroke-linecap="butt"/>
+  <line x1="228" y1="222" x2="274" y2="222" stroke="#e8b43c" stroke-width="30"/>
+</svg>
