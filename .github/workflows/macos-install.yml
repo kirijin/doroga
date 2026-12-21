@@ -32,78 +32,93 @@ jobs:
           # carry the darwin core + sidecars (the ceremony promise)
           TAG=$(awk -F'{' '/^TAG=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' macos/doroga-mac.sh)
           REPO_N=$(awk -F'{' '/^REPO=/{s=$2; sub(/.*:-/,"",s); sub(/}.*/,"",s); print s; exit}' macos/doroga-mac.sh)
-          echo "TAG=$TAG REPO=$REPO_N"
+          echo "TAG=$TAG REPO_N=$REPO_N"
           # never pass with an empty TAG (pass-by-weakness guard)
           if [ -z "$TAG" ] || [ -z "$REPO_N" ]; then
             echo "FATAL: TAG/REPO extraction returned empty"; exit 1
           fi
-          # release assets can lag the push by seconds (seen every
-          # release: the push-triggered run 404s on the fresh tag) —
-          # retry the whole gate a few times
           # persist the tag/repo to the WHOLE job: every `run:` is a
-          # fresh shell — steps must not re-derive or reference locals
-          # set elsewhere (found 2026-12-20: the parity step "passed"
+          # fresh shell — later steps must not re-derive or reference
+          # locals set here (found 2026-12-20: the parity step "passed"
           # with an EMPTY $TAG because grep matched any pin, and the
           # both-arch fetch 404'd on /releases/download//...)
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "REPO_N=$REPO_N" >> "$GITHUB_ENV"
-          attempt=0
-          until [ "$attempt" -ge 4 ]; do
-            attempt=$((attempt + 1))
-            miss=""
-            for asset in doroga.tar.gz sing-box-darwin-arm64 sing-box-darwin-amd64 \
-                         xray-darwin-arm64 xray-darwin-amd64; do
-              for side in "$asset" "$asset.sha256"; do
-                curl -fsSL -o /tmp/$side "https://github.com/$REPO_N/releases/download/$TAG/$side" \
-                  || miss="$miss $TAG/$side"
-              done
+          # the release object is cut AFTER the tag push (draft -> publish
+          # window, v1.13.15 burned: CI raced the publish and 404'd); wait
+          # for each asset up to 10 min, then the gate stays honest
+          fetch_asset() {
+            local i side="$1" url="$2"
+            for i in $(seq 1 30); do
+              if curl -fsSL -o "/tmp/$side" "$url"; then return 0; fi
+              echo "waiting for $side (attempt $i/30, 20s interval)"; sleep 20
             done
-            [ -z "$miss" ] && break
-            echo "attempt $attempt: missing:$miss — assets still propagating; retrying"
-            sleep 15
+            echo "MISSING after 10m: $TAG/$side"; return 1
+          }
+          for asset in doroga.tar.gz sing-box-darwin-arm64 sing-box-darwin-amd64 \
+                       xray-darwin-arm64 xray-darwin-amd64; do
+            for side in "$asset" "$asset.sha256"; do
+              fetch_asset "$side" "https://github.com/$REPO_N/releases/download/$TAG/$side" || exit 1
+            done
+            echo "present: $asset (+sidecar)"
           done
-          [ -n "$miss" ] && { echo "MISSING: $miss"; exit 1; }
+          echo "all assets present (+sidecars)"
           echo "all assets present (+sidecars)"
 
-      - name: Served-endpoint parity (the /mac /win / one-liners must be the
-          release, or users install stale builds — found DRIFTED on
-          2026-12-20, / and /win still pinned v1.12.x)
+      - name: Served-endpoint parity (CANONICAL one-liner URLs must pin the
+          release under test — 2026-12-20 / and /win served v1.12.x;
+          2026-12-21 /install.sh 404'd at its own URL while / served the
+          same file and this gate stayed green — it tested /?p=N, never
+          the URL users are told to run)
         run: |
           set +e
-          count=0
-          while [ "$count" -lt 5 ]; do
-            curl -fsSL -A "Mozilla/5.0" "https://doroga.cache-node.online/?p=$count" -o /tmp/s_l
-            curl -fsSL -A "Mozilla/5.0" "https://doroga.cache-node.online/win?p=$count" -o /tmp/s_w
-            curl -fsSL -A "Mozilla/5.0" "https://doroga.cache-node.online/mac?p=$count" -o /tmp/s_m
-            l=$(grep -c 'DOROGA_TAG:-v' /tmp/s_l 2>/dev/null)
-            w=$(grep -c "v1\." /tmp/s_w 2>/dev/null)
-            m=$(grep -c 'DOROGA_TAG:-v' /tmp/s_m 2>/dev/null)
-            [ "$l" -gt 0 ] && [ "$w" -gt 0 ] && [ "$m" -gt 0 ] && break
-            count=$((count + 1)); sleep 10
-          done
-          # every served installer must pin the release under test —
-          # BUT the edge may 403 the runner's curl (bot-blocking;
-          # seen on the macos-15 runner 2026-12-20): a fetch that
-          # returns NOTHING pins nothing — skip (warn), fail only on
-          # fetchable-but-stale.
+          if [ -z "$TAG" ]; then echo "FATAL: TAG empty in parity step"; exit 1; fi
+          # http-code capture: 403 = edge bot-block (runner reality, seen
+          # 2026-12-20) -> warn only; ANY other non-200 = the file is gone
+          # at the origin -> FATAL (fail closed: the 2026-12-21 outage
+          # shipped because an empty fetch read as "edge block")
+          check_endpoint() {
+            local url="$1" want="$2" code
+            local UA="Mozilla/5.0"
+            code=$(curl -sL -A "$UA" -w '%{http_code}' -o /tmp/sb "$url")
+            if [ "$code" = "403" ]; then
+              echo "warn: edge-blocked (403) $url — parity not asserted"
+              return 2
+            fi
+            if [ "$code" != "200" ]; then
+              echo "FATAL: $url -> HTTP $code (missing/broken at the origin)"
+              return 1
+            fi
+            if [ -n "$want" ] && ! grep -q -- "$want" /tmp/sb; then
+              echo "FATAL: $url served but does not pin $want"
+              return 1
+            fi
+            echo "parity ok: $url"
+          }
+          # the release run may race the manual served-file redeploy —
+          # retry before the final verdict
+          attempt=0
           fail=0
-          if [ -s /tmp/s_l ]; then
-            grep -q "DOROGA_TAG:-$TAG" /tmp/s_l || { echo "served / pins stale"; fail=1; }
-          else
-            echo "warn: served / unfetchable from the runner (edge block) — parity not asserted"
-          fi
-          if [ -s /tmp/s_w ]; then
-            grep -q "'v$TAG'" /tmp/s_w || { echo "served /win pins stale"; fail=1; }
-          else
-            echo "warn: served /win unfetchable from the runner — parity not asserted"
-          fi
-          if [ -s /tmp/s_m ]; then
-            grep -q "DOROGA_TAG:-$TAG" /tmp/s_m || { echo "served /mac pins stale"; fail=1; }
-          else
-            echo "warn: served /mac unfetchable from the runner — parity not asserted"
-          fi
-          [ "$fail" = "1" ] && exit 1
-          echo "served endpoints pin $TAG (or unfetchable-blocked)"
+          until [ "$attempt" -ge 3 ]; do
+            attempt=$((attempt + 1))
+            fail=0
+            for spec in \
+              "https://doroga.cache-node.online/install.sh|DOROGA_TAG:-$TAG" \
+              "https://doroga.cache-node.online/|DOROGA_TAG:-$TAG" \
+              "https://doroga.cache-node.online/win|'$TAG'" \
+              "https://doroga.cache-node.online/mac|DOROGA_TAG:-$TAG" \
+              "https://doroga.cache-node.online/mac-remove|"; do
+              url="${spec%%|*}"; want="${spec#*|}"
+              check_endpoint "$url" "$want"
+              rc=$?
+              [ "$rc" = "1" ] && fail=1
+            done
+            [ "$fail" = "0" ] && break
+            echo "attempt $attempt: served parity not green; retrying in 15s"
+            sleep 15
+          done
+          [ "$fail" = "0" ] || { echo "served-endpoint parity FAILED"; exit 1; }
+          echo "served endpoints pin $TAG (or edge-blocked, warned)"
 
       - name: Windows scripts parse gate (best-effort — pwsh may be absent
           on a stock runner; the uninstaller changed in v1.13.15)
