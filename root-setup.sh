@@ -192,6 +192,8 @@ chmod 644 /usr/local/bin/doroga-ipset
 echo "  ipset generated: /usr/local/bin/doroga-ipset ($(wc -l < /usr/local/bin/doroga-ipset) IPs)"
 
 # --- 2c. zapret service (ufw desync for the AWG udp lane ONLY) ---
+# nfqws source: bol-van zapret v72.13, container-built (the version anchor
+# for the README claim; bump here AND rebuild the release asset together)
 echo "--- 2c. zapret service ---"
 # migration: drop legacy TCP-desync rules from pre-v1.8.19 installs — they
 # corrupt REALITY handshakes; the NEW unit only ever manages udp/51820.

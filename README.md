@@ -136,6 +136,10 @@ Engine                 Port              Transport
 doroga-awg.service     127.0.0.1:18394   AmneziaWG → VPS UDP 51820
 doroga-xhttp.service   127.0.0.1:18396   XHTTP (xray) → VPS 8443
 
+The main core itself serves **mixed SOCKS/HTTP on 127.0.0.1:20808** and the
+Clash API on **127.0.0.1:9097** (the control plane). The three engine/core
+ports are movable via `doroga strategy port`; 9097 is fixed.
+
 The engines carry **IP-only destinations**. The main core resolves every
 hostname through Quad9 DoH first — the amnezia-box fork's internal DNS
 resolver is broken. SOCKS v4 enforces that contract by protocol.
@@ -488,10 +492,6 @@ the zapret prober — every release-regression pin.
 `doroga test` probes every tier and prints per-tier verdicts.
 `journalctl --user -u doroga -f` follows the core. The engines log to their
 own units: `doroga-awg`, `doroga-xhttp`.
-
-`~/notes/rostelecom-dpi-research.md` documents the observed DPI behavior
-(which ports get dropped, which get MITM'd, which survived) and the
-countermeasure ranking that shaped this design.
 
 <details>
 <summary><strong>Credits &amp; lineage</strong> — what doroga borrows, adapts and builds on</summary>

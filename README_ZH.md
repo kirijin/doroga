@@ -108,6 +108,10 @@ doroga log [N] | check | watchdog | install | uninstall [--purge]
 
 引擎端口传输 doroga-awg.service     127.0.0.1:18394   AmneziaWG → VPS UDP 51820 doroga-xhttp.service   127.0.0.1:18396   XHTTP (xray) → VPS 8443
 
+主核心本身在 **127.0.0.1:20808** 上提供 mixed SOCKS/HTTP 代理，Clash API 位于
+**127.0.0.1:9097**（控制平面）。三个引擎/核心端口可通过 `doroga strategy port`
+迁移；9097 固定不变。
+
 这些引擎仅支持**IP地址目的地**。主内核会先通过Quad9 DoH解析每个主机名——amnezia-box分支的内部DNS解析器存在故障。SOCKS v4通过协议强制执行该约定。
 
 **AWG 引擎配置 (`awg-engine.json`) 采用 amnezia-box 分支模式** — AWG 是 `endpoint`，而非出站类型：
@@ -369,8 +373,6 @@ python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
 ## 故障排除
 
 `doroga test` 会扫描每个层级，并输出各层级的判定结果。`journalctl --user -u doroga -f` 跟随核心。各引擎将日志记录到各自的单元中：`doroga-awg`、`doroga-xhttp`。
-
-`~/notes/rostelecom-dpi-research.md` 记录了观察到的 DPI 行为（哪些端口被拦截、哪些遭到中间人攻击、哪些未受影响）以及影响该设计方案的应对措施排名。
 
 <details>
 <summary><strong>Credits &amp; lineage</strong> — what doroga borrows, adapts and builds on</summary>

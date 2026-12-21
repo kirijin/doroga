@@ -133,6 +133,10 @@ Xray поставляется по умолчанию. Движок AWG — по
 doroga-awg.service     127.0.0.1:18394   AmneziaWG → VPS UDP 51820
 doroga-xhttp.service   127.0.0.1:18396   XHTTP (xray) → VPS 8443
 
+Само ядро слушает **mixed SOCKS/HTTP на 127.0.0.1:20808** и Clash API на
+**127.0.0.1:9097** (плоскость управления). Три порта движков и ядра
+переносятся через `doroga strategy port`; 9097 фиксирован.
+
 Движки поддерживают **только IP-адреса назначения**. Основное ядро сначала преобразует каждое имя
 хоста через Quad9 DoH — внутренний DNS-резолвер форка amnezia-box не работает. SOCKS v4 обеспечивает
 соблюдение этого соглашения на уровне протокола.
@@ -202,8 +206,8 @@ doroga strategy port mixed 8080        # главный socks, движок AWG,
 
 ```console
 doroga sub add <http(s) subscription URL> [name]
-doroga sub add <локальный путь к файлу> [name]  # txt, md, json, yaml, clash, ...,
-doroga sub add <ссылка vless:// или trojan/ss/vmess> [name]
+doroga sub add <local file path> [name]     # txt, md, json, yaml, clash, ...,
+doroga sub add <vless:// or trojan/ss/vmess link> [name]
 doroga sub add                                  # спросит: вставьте ссылку/путь
 ```
 
@@ -477,9 +481,6 @@ Markdown, профили AWG), построение уровней и атома
 `doroga test` проверяет каждый уровень и выводит результаты по каждому уровню. `journalctl --user -u
 doroga -f` следует за ядром. Движки ведут журналы в своих собственных модулях: `doroga-awg`,
 `doroga-xhttp`.
-
-`~/notes/rostelecom-dpi-research.md` описывает наблюдаемое поведение DPI (какие порты режутся,
-где MITM, что выжило) и рейтинг контрмер, из которого вырос этот дизайн.
 
 <details>
 <summary><strong>Авторы и происхождение</strong> — что doroga берёт, адаптирует и на чём строит</summary>
