@@ -1106,22 +1106,22 @@ Endpoint = 203.0.113.9:51820
 
     def test_menu_choices_all_wired(self):
         """Every printed menu choice must have a handler branch (dead
-        options are undDiscoverable). Scan option 11's block."""
+        options are undDiscoverable). Scan the subscriptions block
+        (_do_subs) and the advanced dispatch."""
         py_src = open(os.path.join(self.src_dir, 'doroga.py')).read()
-        i = py_src.find("elif ch == '11':")
-        blk = py_src[i:py_src.find("elif ch == '12':", i)]
+        i = py_src.find("def _do_subs")
+        blk = py_src[i:py_src.find("def _do_uninstall", i)]
         printed = set()
         import re
-        for m in re.finditer(r'print\(" *(\d+)\)"', blk):
+        for m in re.finditer(r'print\("\s*(\d+)\)', blk):
             printed.add(m.group(1))
-        # choices handled: '1','2','3','5' branches exist
-        self.assertIn("c == '1'", blk)
-        self.assertIn("c == '2'", blk)
-        self.assertIn("c == '3'", blk)
-        self.assertIn("c == '4'", blk)
-        # nothing printed outside {1,2,3,5}
-        for p in printed:
-            self.assertIn(p, {'1', '2', '3', '5'}, 'printed choice must be wireable')
+        # every printed choice is handled
+        for p in sorted(printed):
+            self.assertIn(f"c == '{p}'", blk, f'printed choice {p} must be wired')
+        # the advanced dispatcher handles every printed advanced number
+        adv = py_src[py_src.find("def _do_advanced"):py_src.find("    while True:", py_src.find("def _do_advanced"))]
+        for n in range(1, 11):
+            self.assertIn(f"ch == '{n}'", adv, f'advanced choice {n} must be wired')
 
     def test_rollback_safeguards_present(self):
         """v1.8.33: every destructive action carries an undo path.
@@ -1507,16 +1507,56 @@ class TestRunEnabledGate(unittest.TestCase):
         menu = py[i:py.find('\ndef ', i + 10)]
         # collect every sub-menu print block: number lists must be
         # contiguous within the printed union of lines
-        # strategy submenu (the 4) block): 1,2,3,4,5
+        # strategy submenu (advanced 2): 1,2,3
         j = menu.find("1) zapret (presets)")
         strat = menu[j:menu.find("c = _ask('Choice: ')", j)]
         nums = [int(x) for x in __import__('re').findall(r'(\d)\)', strat)]
-        self.assertEqual(sorted(nums), [1, 2, 3, 4, 5], "strategy submenu must be 1..5 sequential")
-        # subscriptions submenu (ch 11): 1,2,3,4
+        self.assertEqual(sorted(nums), [1, 2, 3], "strategy submenu must be 1..3 sequential")
+        # subscriptions submenu (advanced 5): 1,2,3,4
         k = menu.find("1) import 4Diana subscription")
         subs = menu[k:menu.find("c = _ask('Choice: ')", k)]
         nums2 = [int(x) for x in __import__('re').findall(r'(\d)\)', subs)]
         self.assertEqual(sorted(nums2), [1, 2, 3, 4], "subscriptions submenu must be 1..4 sequential")
+        # zapret action submenu (advanced 6): 1..4
+        z = menu.find("1) probe   2) install")
+        zap = menu[z:menu.find("c = _ask('Choice: ')", z)]
+        nums3 = [int(x) for x in __import__('re').findall(r'(\d)\)', zap)]
+        self.assertEqual(sorted(nums3), [1, 2, 3, 4], "zapret submenu must be 1..4 sequential")
+        # awg action submenu (advanced 7): 1..3
+        a = menu.find("1) install   2) on   3) off")
+        awg = menu[a:menu.find("c = _ask('Choice: ')", a)]
+        nums4 = [int(x) for x in __import__('re').findall(r'(\d)\)', awg)]
+        self.assertEqual(sorted(nums4), [1, 2, 3], "awg submenu must be 1..3 sequential")
+        # the daily face: 1..4 plus a/q, the advanced face: 1..10 plus b
+        self.assertIn("live monitor", menu)
+        self.assertIn("uninstall", menu)
+        self.assertNotIn("13) live monitor", menu)
+        self.assertNotIn("health check", menu)
+        self.assertNotIn('8) health check', menu)
+
+    def test_egress_guard_universal(self):
+        """2026-12-22: the direct-path mechanism must be adaptive and
+        universal — endpoints derived from configs, marks outroute ANY
+        local TUN via a dedicated physical-route table (4242) + a pref-
+        5000 ip rule, refreshed by an NM dispatcher hook. No hardcoded
+        server IPs, no per-IP units."""
+        src = open(os.path.join(self.src_dir, 'root-setup.sh')).read()
+        # the dedicated physical table + rule beat every TUN rule set
+        self.assertIn('table 4242', src)
+        self.assertIn('ip rule add pref 5000 fwmark 0x2024 lookup 4242', src)
+        # the physical default derivation excludes TUN devices
+        self.assertIn("grep -vE 'dev [^ ]*(tun|tailscale|awg|wg)[^ ]*'", src)
+        # adaptive refresh: NM dispatcher hook re-runs the generated script
+        self.assertIn('dispatcher.d/doroga-egress-guard', src)
+        self.assertIn('connectivity-change', src)
+        # no hardcoded endpoint IPs anywhere in the setup script
+        import re as _re
+        self.assertIsNone(_re.search(r'\b82\.118\.\d+\.\d+\b', src), 'no hardcoded provider IP')
+        self.assertIsNone(_re.search(r'\b147\.45\.\d+\.\d+\b', src), 'no hardcoded provider IP')
+        # the status line surfaces the guard state (doroga.py)
+        py = open(os.path.join(self.src_dir, 'doroga.py')).read()
+        self.assertIn('fwmark 0x2024 lookup 4242', py)
+        self.assertIn('egress guard', py)
 
     def test_uri_parser_rejects_garbage(self):
         """Fuzz pin, 2026-12-20: vless://aaaa… (no @, 10K chars)

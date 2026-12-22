@@ -126,6 +126,20 @@ for p in \$PAIRS; do
     ip="\${p%%:*}"; prt="\${p##*:}"
     /usr/sbin/nft add rule ip doroga_reality_direct output ip daddr \$ip tcp dport \$prt counter meta mark set 0x00002024
 done
+# --- universal direct-path routing (adaptive) ---
+# The marks must outroute ANY local TUN (throne-tun, xray_tun, doroga's
+# own): TUN clients install a metric-1 default in the MAIN table, so
+# mark->main dives back into the tunnel. Marked flows therefore route
+# through a DEDICATED table (4242) holding the PHYSICAL default. The NM
+# dispatcher hook re-runs this script on every network change, so
+# wifi/AP/gateway churn and new TUNs never strand the marks (adaptive;
+# no per-IP units).
+PHYS_DEV=\$(ip -4 route show default 2>/dev/null | grep -vE 'dev [^ ]*(tun|tailscale|awg|wg)[^ ]*' | awk '{for(i=1;i<=NF;i++) if(\$i=="dev"){print \$(i+1); exit}}')
+if [ -n "\$PHYS_DEV" ]; then
+  GW=\$(ip -4 route show default dev "\$PHYS_DEV" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if(\$i=="via"){print \$(i+1); exit}}')
+  [ -n "\$GW" ] && ip route replace default via "\$GW" dev "\$PHYS_DEV" table 4242 2>/dev/null
+fi
+ip rule list 2>/dev/null | grep -q 'fwmark 0x2024 lookup 4242' || ip rule add pref 5000 fwmark 0x2024 lookup 4242 2>/dev/null
 exit 0
 DIRD
 chmod 755 /usr/local/bin/doroga-reality-direct.sh
@@ -138,7 +152,7 @@ else
 fi
 systemctl restart doroga-reality-direct
 sleep 1
-echo "  direct: $(systemctl is-active doroga-reality-direct) ($(nft list chain ip doroga_reality_direct output 2>/dev/null | grep -c 'dport') rules)"
+echo "  direct: $(systemctl is-active doroga-reality-direct) ($(nft list chain ip doroga_reality_direct output 2>/dev/null | grep -c 'dport') rules, guard table 4242)"
 
 # --- 1c. retire the pre-v1.8.24 unit name (doroga-alpha-bypass) ---
 # The REALITY-direct table above is already live, so removing the legacy
@@ -151,6 +165,28 @@ if systemctl list-unit-files doroga-alpha-bypass.service 2>/dev/null | grep -q d
     /usr/sbin/nft delete table ip doroga_alpha_bypass 2>/dev/null || true
     echo "  legacy unit removed (doroga-reality-direct is the replacement)"
 fi
+# --- 1d. NM dispatcher: re-apply the guard on every network change ---
+# Adaptive mechanism: the hook re-runs the generated script (marks +
+# physical-route table) whenever the network changes, so no per-IP or
+# per-TUN unit is ever needed.
+echo "--- 1d. egress-guard dispatcher hook ---"
+mkdir -p /etc/NetworkManager/dispatcher.d
+DISP=/etc/NetworkManager/dispatcher.d/doroga-egress-guard
+cat > "$DISP" <<'HOOK'
+#!/bin/sh
+# doroga egress guard: keep the direct-path marks + the physical-route
+# table (4242) current across network changes (wifi/AP/gateway/TUN churn).
+# Idempotent: re-runs the generated reality-direct script.
+case "$2" in
+    up|dhcp4-change|connectivity-change)
+        /usr/local/bin/doroga-reality-direct.sh >/dev/null 2>&1 || true
+        ;;
+esac
+exit 0
+HOOK
+chmod 755 "$DISP"
+echo "  dispatcher hook: $DISP"
+
 
 if [ "$WANT_ZAPRET" = "0" ]; then
     echo ""
@@ -216,6 +252,7 @@ systemctl is-active zapret >/dev/null && echo "  zapret service: active" || { ec
 iptables -t mangle -S OUTPUT 2>/dev/null | grep -q NFQUEUE && echo "  NFQUEUE redirect: present" || { echo "  NFQUEUE redirect: MISSING"; FAILS=$((FAILS+1)); }
 getcap "$APP/bin/sing-box" | grep -q cap_net_admin && echo "  TUN caps: present" || { echo "  TUN caps: MISSING"; FAILS=$((FAILS+1)); }
 systemctl is-active doroga-reality-direct >/dev/null && echo "  REALITY direct: active" || { echo "  REALITY direct: NOT ACTIVE"; FAILS=$((FAILS+1)); }
+ip rule list 2>/dev/null | grep -q "fwmark 0x2024 lookup 4242" && echo "  egress guard rule: present" || { echo "  egress guard rule: MISSING"; FAILS=$((FAILS+1)); }
 
 echo "=== root-setup done: $FAILS failure(s) ==="
 exit $FAILS

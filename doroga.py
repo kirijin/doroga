@@ -372,6 +372,20 @@ def _port_map():
     return m
 
 def cmd_status():
+    # egress guard first: it must print even with a dead core, and it is
+    # the line that explains "dials time out while the tunnel looks up"
+    # (any local TUN capturing unmarked traffic; marks route via table 4242)
+    try:
+        rules = subprocess.run(['ip', 'rule', 'list'], capture_output=True, text=True, timeout=5).stdout
+        tbl = subprocess.run(['ip', 'route', 'show', 'table', '4242'], capture_output=True, text=True, timeout=5).stdout
+        if 'fwmark 0x2024 lookup 4242' in rules and 'default' in tbl:
+            print("egress guard: active (marked flows -> physical table 4242)")
+        elif 'fwmark 0x2024' in rules:
+            print("egress guard: PARTIAL (rule present, physical default missing in table 4242)")
+        else:
+            print("egress guard: absent (re-apply: sudo bash ~/.doroga/root-setup.sh)")
+    except Exception:
+        pass
     sel = api('/proxies/sel')
     opts = sel.get('all', [])
     pm = _port_map()
@@ -2669,29 +2683,90 @@ def _ask(prompt):
 
 
 def cmd_menu():
-    """Interactive menu — bare `doroga` lands here (frs-style)."""
-    while True:
+    """Interactive menu — bare `doroga` lands here (frs-style).
+
+    Two layers: the daily face (switch/test/lifecycle/monitor) and one
+    advanced entry holding the ops knobs. Every printed choice is wired;
+    numbers run sequentially with no gaps; `q`/`b` step back; empty
+    input refreshes the status.
+    """
+    b, x = '\033[1m', '\033[0m'
+
+    def _ask_enter():
+        _ask('\nenter to continue... ')
+
+    def _draw():
         subprocess.run(['clear'], capture_output=True)  # constant arg, injection-safe
         print("\033[1mdoroga — DPI-resistant VPN\033[0m")
         try:
             cmd_status()
+        except SystemExit:
+            pass  # dead core / unbuilt config — the menu must stay usable
         except Exception as e:
             print("status error:", str(e)[:60])
         print()
-        b, x = '\033[1m', '\033[0m'
-        print(f" {b}1{x}) switch tier     {b}5{x}) tun on/off        {b}9{x})  logs (core)")
-        print(f" {b}2{x}) test deep        {b}6{x}) update rules/subs {b}10{x}) logs (engines)")
-        print(f" {b}3{x}) start / stop     {b}7{x}) rebuild config    {b}11{x}) subscriptions")
-        print(f" {b}4{x}) strategy         {b}8{x}) health check      {b}12{x}) uninstall")
-        print(f"                   {b}13{x}) live monitor")
-        print(f" {b}q{x}) quit             (enter = refresh status)")
+        print(f" {b}1{x}) switch tier      {b}3{x}) start / stop")
+        print(f" {b}2{x}) test deep        {b}4{x}) live monitor")
+        print(f" {b}a{x}) advanced         {b}q{x}) quit")
         print()
         print("\033[2mselect a number · enter = refresh status · q = quit\033[0m")
-        try:
-            ch = _ask('Choice: ').strip()
-        except EOFError:
-            print("\n(no tty — use: doroga <command>)")
-            return
+
+    def _do_strategy():
+        print("\n 1) zapret (presets)     3) awg junk/padding")
+        print(" 2) reality per-link     q) back")
+        c = _ask('Choice: ').strip()
+        if c in ('1', '2', '3'):
+            proto = {'1': 'zapret', '2': 'reality', '3': 'awg'}[c]
+            argline = _ask(f'doroga strategy {proto} <params>: ').strip()
+            if argline:
+                cmd_strategy([proto] + argline.split())
+        _ask_enter()
+
+    def _do_zapret():
+        print("\n 1) probe   2) install   3) on   4) off   q) back")
+        c = _ask('Choice: ').strip()
+        if c == '1':
+            cmd_strategy(['zapret', 'probe'])
+        elif c in ('2', '3', '4'):
+            cmd_zapret([{'2': 'install', '3': 'on', '4': 'off'}[c]])
+        _ask_enter()
+
+    def _do_awg():
+        print("\n 1) install   2) on   3) off   q) back")
+        c = _ask('Choice: ').strip()
+        if c in ('1', '2', '3'):
+            cmd_awg([{'1': 'install', '2': 'on', '3': 'off'}[c]])
+        _ask_enter()
+
+    def _do_subs():
+        print("\n 1) import 4Diana subscription  3) list")
+        print(" 2) paste your link (tier name prompted, empty = auto)  4) remove")
+        c = _ask('Choice: ').strip()
+        if c == '1':
+            cmd_sub(['diana'])
+        elif c == '2':
+            url = _ask('paste subscription link / file path / vless link: ').strip()
+            name = _ask('tier name (auto-<name>, empty = auto): ').strip()
+            if url: cmd_sub(['add', url, name])
+        elif c == '3':
+            cmd_sub(['list'])
+        elif c == '4':
+            name = _ask('tier name to remove: ').strip()
+            if name: cmd_sub(['remove', name])
+        _ask_enter()
+
+    def _do_uninstall():
+        print("This will stop and remove doroga services, configs and binaries.")
+        print("Add --purge to also delete all private data (keys, subscriptions, cache).")
+        confirm = _ask('type "uninstall" to confirm: ').strip()
+        if confirm == 'uninstall':
+            purge = _ask('purge private data too? [y/N]: ').strip().lower() == 'y'
+            cmd_uninstall(purge=purge)
+        else:
+            print("aborted")
+        _ask_enter()
+
+    def _do_daily(ch):
         if ch == '1':
             try:
                 sel = api_proxy('sel')
@@ -2706,87 +2781,82 @@ def cmd_menu():
                     cmd_switch(tiers[int(pick) - 1])
             except Exception as e:
                 print("switch error:", str(e)[:70])
-            _ask('\nenter to continue... ')
+            _ask_enter()
         elif ch == '2':
             cmd_test('deep')
-            _ask('\nenter to continue... ')
+            _ask_enter()
         elif ch == '3':
-            print(" 1) start all     2) stop all (UNPROTECTED!)     3) restart all     q) back")
+            print("\n 1) start all     2) stop all (UNPROTECTED!)     3) restart all     q) back")
             c = _ask('Choice: ').strip()
             if c == '1': cmd_start()
             elif c == '2': cmd_stop()
             elif c == '3': cmd_restart()
         elif ch == '4':
-            print("\n 1) zapret (presets)   3) awg (junk/padding)")
-            print(" 2) reality (per-link) 4) zapret: probe|install|on|off  5) awg install|on|off   q) back")
-            c = _ask('Choice: ').strip()
-            if c == '4':
-                act = _ask('zapret action (probe/install/on/off): ').strip()
-                if act == 'probe': cmd_strategy(['zapret', 'probe'])
-                elif act in ('install', 'on', 'off'): cmd_zapret([act])
-            elif c == '5':
-                act = _ask('awg action (install/on/off): ').strip()
-                if act in ('install', 'on', 'off'): cmd_awg([act])
-            elif c in ('1', '2', '3'):
-                proto = {'1': 'zapret', '2': 'reality', '3': 'awg'}[c]
-                argline = _ask(f'doroga strategy {proto} <params>: ').strip()
-                if argline:
-                    cmd_strategy([proto] + argline.split())
-            _ask('\nenter to continue... ')
-        elif ch == '5':
+            cmd_monitor()  # Ctrl-C returns to this menu
+
+    def _do_advanced(ch):
+        if ch == '1':
             arg = _ask('tun on|off: ').strip()
             if arg in ('on', 'off'): cmd_tun(arg)
-            _ask('\nenter to continue... ')
-        elif ch == '6':
+            _ask_enter()
+        elif ch == '2':
+            _do_strategy()
+        elif ch == '3':
             cmd_update()
-            _ask('\nenter to continue... ')
-        elif ch == '7':
+            _ask_enter()
+        elif ch == '4':
             cmd_build(force=True)
-            _ask('\nenter to continue... ')
+            _ask_enter()
+        elif ch == '5':
+            _do_subs()
+        elif ch == '6':
+            _do_zapret()
+        elif ch == '7':
+            _do_awg()
         elif ch == '8':
-            cmd_test('deep')
-            _ask('\nenter to continue... ')
-        elif ch == '9':
             cmd_log(40)
-            _ask('\nenter to continue... ')
-        elif ch == '10':
+            _ask_enter()
+        elif ch == '9':
             subprocess.run(['journalctl', '--user', '-u', 'doroga-awg', '-u', 'doroga-xhttp',
                              '--no-pager', '-n', '40'])
-            _ask('\nenter to continue... ')
-        elif ch == '11':
-            print(" 1) import 4Diana subscription  3) list    4) remove")
-            print(" 2) paste your link (tier name prompted, empty = auto)")
-            c = _ask('Choice: ').strip()
-            if c == '1':
-                cmd_sub(['diana'])
-            elif c == '2':
-                url = _ask('paste subscription link / file path / vless link: ').strip()
-                name = _ask('tier name (auto-<name>, empty = auto): ').strip()
-                if url: cmd_sub(['add', url, name])
-            elif c == '3': cmd_sub(['list'])
-            elif c == '4':
-                name = _ask('tier name to remove: ').strip()
-                if name: cmd_sub(['remove', name])
-            _ask('\nenter to continue... ')
-        elif ch == '12':
-            print("This will stop and remove doroga services, configs and binaries.")
-            print("Add --purge to also delete all private data (keys, subscriptions, cache).")
-            confirm = _ask('type "uninstall" to confirm: ').strip()
-            if confirm == 'uninstall':
-                purge = _ask('purge private data too? [y/N]: ').strip().lower() == 'y'
-                cmd_uninstall(purge=purge)
-            else:
-                print("aborted")
-            _ask('\nenter to continue... ')
-        elif ch == '13':
-            cmd_monitor()  # Ctrl-C returns to this menu
-        elif ch in ('q', 'Q'):
+            _ask_enter()
+        elif ch == '10':
+            _do_uninstall()
+
+    while True:
+        _draw()
+        try:
+            ch = _ask('Choice: ').strip()
+        except EOFError:
+            print("\n(no tty — use: doroga <command>)")
             return
-        elif ch == '':
+        if ch in ('q', 'Q'):
+            return
+        if ch == '':
             continue  # documented default: refresh status
+        if ch in ('1', '2', '3', '4'):
+            _do_daily(ch)
+        elif ch in ('a', 'A'):
+            while True:
+                print()
+                print(f" {b}1{x}) tun on/off          {b}6{x}) zapret (probe/install/on/off)")
+                print(f" {b}2{x}) strategy knobs      {b}7{x}) awg (install/on/off)")
+                print(f" {b}3{x}) update rules/subs   {b}8{x}) logs (core)")
+                print(f" {b}4{x}) rebuild config      {b}9{x}) logs (engines)")
+                print(f" {b}5{x}) subscriptions      {b}10{x}) uninstall")
+                print(f" {b}b{x}) back")
+                print()
+                c = _ask('Advanced choice: ').strip()
+                if c in ('b', 'B', 'q', 'Q', ''):
+                    break
+                if c in ('1', '2', '3', '4', '5', '6', '7', '8', '9', '10'):
+                    _do_advanced(c)
+                else:
+                    print(" 1-10 or b only")
+                    _ask_enter()
         else:
-            print(" 1-12 or q only")
-            _ask('\nenter to continue... ')
+            print(" 1-4, a or q only")
+            _ask_enter()
 
 def api_proxy(tag):
     """GET a proxy object from the clash API (menu helper)."""
