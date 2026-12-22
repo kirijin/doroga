@@ -14,7 +14,7 @@
 版本历史请参见 **CHANGELOG.md**。
 
 
-运行 **`doroga`**（不带参数）以显示全屏菜单——顶部显示实时层级健康状态，下方为编号操作（切换、深度测试、策略、引擎、日志）。`q` 退出。空输入可刷新状态。所有选项均已预设连接。
+运行 **`doroga`**（不带参数）以显示全屏菜单——顶部显示实时层级健康状态，下方为编号操作（切换、深度测试、策略、引擎、日志、实时监控）。`q` 退出。空输入可刷新状态。所有选项均已预设连接。
 
 ## 安装
 
@@ -96,12 +96,19 @@ doroga zapret probe [--apply]  # AUTO-DETECT the best desync strategy
                                    # ONE root prompt for the whole run)
 doroga reality-direct status|refresh|install|remove
 doroga sub add <url> [name]  # auto-detect format, convert, import
+doroga monitor [--journal]   # 实时面板：吞吐量、各层级速率、热门连接、
+                             # 日志（默认为 sing-box /logs 流，全平台；
+                             # --journal = journald，仅限 Linux）
 doroga zapret status|install|on|off
 doroga awg status|install|on|off
 doroga log [N] | check | watchdog | install | uninstall [--purge]
 ```
 
-交互式菜单可以完成命令行界面（CLI）所能完成的所有操作。选项 4 涵盖策略以及 zapret 和 AWG 的生命周期。订阅功能位于选项 11 下。卸载功能位于选项 12，需要通过键入命令进行确认。
+交互式菜单可以完成命令行界面（CLI）所能完成的所有操作。选项 4 涵盖策略以及 zapret 和 AWG 的生命周期。订阅功能位于选项 11 下。卸载功能位于选项 12，需要通过键入命令进行确认。实时监控位于选项 13。
+
+## 实时监控
+
+`doroga monitor` 打开全屏面板。它显示吞吐量、各层级速率、热门连接、日志窗口和监视程序状态。默认日志源是 sing-box 的 `/logs` 流，适用于所有平台。`--journal` 在 Linux 上切换到 journald。安静的核心显示 `STALE`——流在首个事件之前不会输出任何内容。每个会过期的值都会打印自己的年龄。`Ctrl-C` 返回菜单。
 
 ## 路由原理
 
@@ -387,7 +394,7 @@ python3 ~/.doroga/test_doroga.py     # or: python3 test_doroga.py in the repo
 
 ## 故障排除
 
-`doroga test` 会扫描每个层级，并输出各层级的判定结果。`journalctl --user -u doroga -f` 跟随核心。各引擎将日志记录到各自的单元中：`doroga-awg`、`doroga-xhttp`。
+`doroga monitor` 显示实时画面：吞吐量、各层级速率、日志。`doroga test` 会扫描每个层级，并输出各层级的判定结果。`journalctl --user -u doroga -f` 跟随核心。各引擎将日志记录到各自的单元中：`doroga-awg`、`doroga-xhttp`。
 
 <details>
 <summary><strong>Credits &amp; lineage</strong> — what doroga borrows, adapts and builds on</summary>

@@ -43,7 +43,8 @@ the AWG engine with `DOROGA_AWG=1 bash install.sh`, add zapret with
 ## Interactive menu
 
 Run **`doroga`** with no arguments for a full-screen menu — live tier health
-on top, numbered actions below (switch, deep test, strategy, engines, logs).
+on top, numbered actions below (switch, deep test, strategy, engines, logs,
+live monitor).
 `q` quits. Empty input refreshes the status. Every option is wired.
 
 ## Quick start
@@ -110,6 +111,10 @@ doroga zapret probe [--apply]  # AUTO-DETECT the best desync strategy
                                    # ONE root prompt for the whole run)
 doroga reality-direct status|refresh|install|remove
 doroga sub add <url> [name]  # auto-detect format, convert, import
+doroga monitor [--journal]   # live pane: throughput, per-tier rates,
+                             # top talkers, logs (the sing-box /logs
+                             # stream by default, every platform;
+                             # --journal = journald, Linux only)
 doroga zapret status|install|on|off
 doroga awg status|install|on|off
 doroga log [N] | check | watchdog | install | uninstall [--purge]
@@ -117,7 +122,17 @@ doroga log [N] | check | watchdog | install | uninstall [--purge]
 
 The interactive menu can do anything the CLI can do. Option 4 covers
 strategy plus the zapret and AWG lifecycles. Subscriptions live under
-option 11. Uninstall is option 12 with a typed confirmation.
+option 11. Uninstall is option 12 with a typed confirmation. The live
+monitor is option 13.
+
+## Live monitor
+
+`doroga monitor` opens a full-screen pane. It shows throughput, per-tier
+rates, top talkers, a log window, and the watchdog state. The default log
+source is the sing-box `/logs` stream. It works on every platform.
+`--journal` switches to journald on Linux. A quiet core shows `STALE` —
+the stream emits nothing until the first event. Every value that can go
+stale prints its age. `Ctrl-C` returns to the menu.
 
 ## How it routes
 
@@ -495,6 +510,7 @@ CHANGELOG.md holds the version history.
 
 ## Troubleshooting
 
+`doroga monitor` shows the live picture: throughput, per-tier rates, logs.
 `doroga test` probes every tier and prints per-tier verdicts.
 `journalctl --user -u doroga -f` follows the core. The engines log to their
 own units: `doroga-awg`, `doroga-xhttp`.
