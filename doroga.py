@@ -11,6 +11,10 @@ Subcommands:
   switch NAME             sb|awg|4diana|us|de|se (+ custom auto-<name>)
   test [deep]             probe exit IP, or every tier (deep)
   log [N]                 journal tail
+  monitor [--journal] [--unit NAME]
+                          live pane: throughput, per-tier rates, top
+                          talkers, logs (sing-box /logs stream; --journal
+                          = journald, Linux only)
   check                   validate the config with the bundled core
   watchdog                one watchdog tick (used by doroga-watchdog.timer)
   build [force]           regenerate config from subs (used by doroga-build.timer)
@@ -39,10 +43,11 @@ Subcommands:
   reality-direct status|install|remove|refresh  REALITY direct unit (root-setup core)
   revert                  restore the last working config (build undo)
 """
-import base64, contextlib, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
+import base64, contextlib, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, threading, time, zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
 from urllib.parse import unquote, parse_qs, urlparse
 
 APP = os.path.expanduser('~/.doroga')
@@ -2177,6 +2182,483 @@ def cmd_awg(args):
     print("usage: doroga awg status|install|on|off"); sys.exit(1)
 
 
+# ---------------- monitor ----------------
+
+MON_EMA_ALPHA = 0.3     # EMA smoothing per sample
+MON_POLL_S = 1.5        # /connections poll cadence (s)
+MON_STALE_S = 30        # a stream with no data this long renders STALE
+MON_BACKOFF_S = 2       # reconnect backoff after a failed call
+MON_LOG_LINES = 200     # ring buffer size (drop-oldest)
+
+
+def _mon_ema(prev, sample, k=MON_EMA_ALPHA):
+    """EMA over measured samples; the first sample seeds the average.
+    The smoothing constant is named `k` on purpose: the product scan
+    forbids a certain provider name as a bare identifier token."""
+    if prev is None:
+        return sample
+    return prev * (1 - k) + sample * k
+
+
+def _mon_human(n, suffix=''):
+    """Binary units, one decimal from KB up. 1023 -> '1023 B',
+    1024 -> '1.0 KB'. Rate callers pass suffix='/s'."""
+    n = float(n)
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if abs(n) < 1024 or unit == 'TB':
+            if unit == 'B':
+                return f"{int(n)} B{suffix}"
+            return f"{n:.1f} {unit}{suffix}"
+        n /= 1024.0
+    return f"{n:.1f} TB{suffix}"
+
+
+def _mon_conn_rates(prev_rec, cur, dt):
+    """(up_bps, down_bps) from two cumulative counter snapshots over a
+    MEASURED dt. A connection seen for the first time contributes 0 —
+    its lifetime predates the first sighting and would overstate the
+    rate. Counters can reset (core restart) — clamp at zero."""
+    if prev_rec is None or dt is None or dt <= 0:
+        return 0.0, 0.0
+    up = max(0.0, (cur.get('upload', 0) - prev_rec[0]) / dt)
+    down = max(0.0, (cur.get('download', 0) - prev_rec[1]) / dt)
+    return up, down
+
+
+def _mon_prune_missing(prev, seen_now, missing):
+    """A connection absent for 2 consecutive polls leaves the rate table,
+    so one missed poll never flickers a rate to zero."""
+    for cid in list(prev):
+        if cid not in seen_now:
+            missing[cid] = missing.get(cid, 0) + 1
+            if missing[cid] >= 2:
+                del prev[cid]
+                missing.pop(cid, None)
+        else:
+            missing.pop(cid, None)
+
+
+def _mon_tier(chains, tier_set):
+    """First chain element inside the tier set, else 'other'. MEMBERSHIP
+    only: the chain ORDER on nested selector+urltest outbounds is
+    unverified, index-0 matching misattributes."""
+    for c in chains or []:
+        if c in tier_set:
+            return c
+    return 'other'
+
+
+def _mon_label(conn):
+    """One human token per connection: host, else process basename,
+    else ip:port."""
+    md = conn.get('metadata') or {}
+    if md.get('host'):
+        return md['host']
+    pp = md.get('processPath') or ''
+    if pp:
+        return os.path.basename(pp)
+    return f"{md.get('destinationIP', '?')}:{md.get('destinationPort', '?')}"
+
+
+def _mon_stale(last_ts, now=None):
+    """True when a source has delivered nothing for MON_STALE_S. A named
+    state, never silence."""
+    if not last_ts:
+        return True
+    return (now or time.time()) - last_ts > MON_STALE_S
+
+
+def _mon_watchdog_line():
+    """watchdog.state is the watchdog's own file; absent = no state."""
+    try:
+        st = json.load(open(WSTATE))
+        return f"watchdog: tier {st.get('tier', '?')} ticks {st.get('ticks', 0)}"
+    except Exception:
+        return "watchdog: no state"
+
+
+def _mon_frame(state):
+    """The pane, as lines. Pure over the state snapshot — unit-testable."""
+    L = []
+    hdr = ["doroga monitor"]
+    sel = state.get('sel') or {}
+    hdr.append(f"sel {sel.get('now', '?')}")
+    if state.get('core_down'):
+        hdr.append("core DOWN (try: doroga start)")
+    if state.get('auth') == 'failed':
+        hdr.append("api AUTH FAILED — check config secret, restart monitor")
+    L.append(" | ".join(hdr))
+    up, down = state.get('up_bps'), state.get('down_bps')
+    tot = state.get('totals') or {}
+    tr = "throughput: "
+    tr += f"up {_mon_human(up or 0, '/s')}  down {_mon_human(down or 0, '/s')}"
+    if tot:
+        tr += (f"  |  session up {_mon_human(tot.get('up', 0))}"
+               f" down {_mon_human(tot.get('down', 0))}")
+    if _mon_stale(state.get('last', {}).get('traffic')):
+        tr += "  (traffic STALE)"
+    L.append(tr)
+    tiers = state.get('tiers') or {}
+    order = {t: i for i, t in enumerate(ORDER)}
+    names = sorted(tiers, key=lambda t: (order.get(t, 99), t))
+    if state.get('last', {}).get('conns') and _mon_stale(state['last']['conns']):
+        L.append("tiers: (connections STALE)")
+    for t in names:
+        d = tiers[t]
+        delay = state.get('delays', {}).get(t)
+        dtxt = f"{delay}ms" if delay else "  - "
+        if d['conns'] or delay:
+            L.append(f"  tier {t:<16} {dtxt:>6}  {d['conns']:>3} conns"
+                     f"  down {_mon_human(d['down_bps'], '/s')}"
+                     f"  up {_mon_human(d['up_bps'], '/s')}")
+    talkers = state.get('talkers') or []
+    if talkers:
+        L.append("top talkers:")
+        for tk in talkers:
+            L.append(f"  {tk['rate']:<12} {tk['label']:<28} [{tk['tier']}]")
+    logs = state.get('logs') or []
+    mark = "log"
+    if state.get('log_src'):
+        mark += f" ({state['log_src']})"
+    if _mon_stale(state.get('last', {}).get('logs')):
+        mark += " STALE"
+    L.append(mark + ":")
+    for ln in logs[-10:]:
+        L.append("  " + ln)
+    ip = state.get('ip') or {}
+    if ip.get('addr'):
+        age = int(time.time() - ip['ts']) if ip.get('ts') else '?'
+        L.append(f"exit ip {ip['addr']} (age {age}s)")
+    else:
+        L.append("exit ip: PROBE FAILED (tunnel dead or DPI window)")
+    L.append(_mon_watchdog_line())
+    return L
+
+
+def _mon_render(state):
+    subprocess.run(['clear'], capture_output=True)  # constant arg, injection-safe
+    print("\n".join(_mon_frame(state)))
+
+
+def _mon_reauth(state, lock, secret, my_gen):
+    """Reload the Clash API secret from disk exactly once per pane
+    lifetime (a rebuild can rotate it). Concurrent 401s: a thread that
+    arrives after another thread's reload adopts the fresh generation
+    and retries instead of wrongly stopping. A 401 at the CURRENT
+    generation once a reload has happened stops the thread with the
+    named fatal state — the secret on disk is not the fix."""
+    with lock:
+        if state.get('gen', 0) > my_gen[0]:
+            my_gen[0] = state['gen']      # another thread reloaded already
+            return True
+        if my_gen[0] > 0:
+            state['auth'] = 'failed'      # 401 at the fresh secret too
+            return False
+        state['auth_reloaded'] = True
+    try:
+        secret['token'] = json.load(
+            open(CONF))['experimental']['clash_api']['secret']
+    except Exception:
+        with lock:
+            state['auth'] = 'failed'
+        return False
+    with lock:
+        state['gen'] = state.get('gen', 0) + 1
+        my_gen[0] = state['gen']
+    return True
+
+
+def _mon_api_json(path, secret, timeout=6):
+    """Monitor-scoped api(): raises instead of sys.exit — reader threads
+    must survive a down core and render the named state instead."""
+    req = urllib.request.Request(
+        BASE + path, headers={'Authorization': 'Bearer ' + secret['token']})
+    return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+
+
+def _mon_traffic_thread(state, lock, secret, run):
+    """/traffic is a held JSON-line stream of per-tick byte counts. The
+    tick interval varies by build (measured 1-5 Hz) — each line's rate
+    divides by the MEASURED gap to the previous line, never an assumed
+    interval, then smooths with the EMA."""
+    backoff = MON_BACKOFF_S
+    gen = [0]
+    while run[0]:
+        try:
+            req = urllib.request.Request(
+                BASE + '/traffic',
+                headers={'Authorization': 'Bearer ' + secret['token']})
+            backoff = MON_BACKOFF_S
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                prev_t = None
+                while run[0]:
+                    line = resp.readline()
+                    if not line:
+                        break
+                    now = time.time()
+                    try:
+                        obj = json.loads(line.decode())
+                        up = float(obj.get('up', 0))
+                        down = float(obj.get('down', 0))
+                    except (ValueError, UnicodeDecodeError):
+                        continue
+                    with lock:
+                        state['last']['traffic'] = now
+                        state['core_down'] = False
+                        if prev_t is not None and now - prev_t > 0:
+                            dt = now - prev_t
+                            state['up_bps'] = _mon_ema(state['up_bps'], up / dt)
+                            state['down_bps'] = _mon_ema(
+                                state['down_bps'], down / dt)
+                    prev_t = now
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403) and not _mon_reauth(
+                    state, lock, secret, gen):
+                return
+        except Exception:
+            with lock:
+                state['core_down'] = True
+        if run[0]:
+            time.sleep(backoff)
+
+
+def _mon_conns_thread(state, lock, secret, run):
+    """Polls /connections; diffs cumulative counters by id, attributes
+    each connection to a tier by chain MEMBERSHIP, aggregates per-tier
+    rates, keeps the top talkers. Every 8th poll also refreshes the
+    selector list and the per-tier urltest delays."""
+    prev = {}       # id -> (upload, download)
+    missing = {}    # id -> consecutive absences
+    prev_t = None
+    gen = [0]
+    n = 0
+    while run[0]:
+        try:
+            snap = _mon_api_json('/connections', secret)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403) and not _mon_reauth(
+                    state, lock, secret, gen):
+                return
+            time.sleep(MON_BACKOFF_S)
+            continue
+        except Exception:
+            with lock:
+                state['core_down'] = True
+            time.sleep(MON_BACKOFF_S)
+            continue
+        now = time.time()
+        dt = now - prev_t if prev_t is not None else None
+        conns = snap.get('connections') or []
+        tier_set = set(ORDER) | set((state.get('sel') or {}).get('all', []))
+        agg = {}    # tier -> {'conns','up_bps','down_bps'}
+        talkers = []
+        seen_now = set()
+        for c in conns:
+            cid = c.get('id') or ''
+            if not cid:
+                continue
+            seen_now.add(cid)
+            prev_rec = prev.get(cid)
+            up, down = _mon_conn_rates(prev_rec, c, dt)
+            tier = _mon_tier(c.get('chains'), tier_set)
+            d = agg.setdefault(tier, {'conns': 0, 'up_bps': 0.0,
+                                      'down_bps': 0.0})
+            d['conns'] += 1
+            d['up_bps'] += up
+            d['down_bps'] += down
+            talkers.append({'rate': _mon_human(up + down, '/s'),
+                            'rate_v': up + down,
+                            'label': _mon_label(c), 'tier': tier})
+            prev[cid] = (c.get('upload', 0), c.get('download', 0))
+        _mon_prune_missing(prev, seen_now, missing)
+        talkers.sort(key=lambda t: t['rate_v'], reverse=True)
+        with lock:
+            state['last']['conns'] = now
+            state['core_down'] = False
+            state['totals'] = {'up': snap.get('uploadTotal', 0),
+                               'down': snap.get('downloadTotal', 0)}
+            state['mem'] = snap.get('memory', 0)
+            state['tiers'] = agg
+            state['talkers'] = talkers[:5]
+        n += 1
+        if n % 8 == 1:
+            _mon_refresh_sel(state, lock, secret)
+        prev_t = now
+        for _ in range(int(MON_POLL_S * 10)):
+            if not run[0]:
+                break
+            time.sleep(0.1)
+
+
+def _mon_refresh_sel(state, lock, secret):
+    """Selector list plus per-tier last urltest delay (0 = none yet)."""
+    try:
+        sel = _mon_api_json('/proxies/sel', secret)
+        delays = {}
+        for t in sel.get('all', []):
+            try:
+                p = _mon_api_json(
+                    '/proxies/' + urllib.parse.quote(t, safe=''), secret)
+                h = p.get('history') or []
+                delays[t] = h[-1].get('delay', 0) if h else 0
+            except Exception:
+                continue
+        with lock:
+            state['sel'] = {'now': sel.get('now'), 'all': sel.get('all', [])}
+            state['delays'] = delays
+    except Exception:
+        pass  # named states elsewhere; the selector row just stays old
+
+
+def _mon_logs_thread(state, lock, secret, run, use_journal, unit):
+    """Log source: the sing-box /logs stream by default (universal —
+    journald is Linux-only). --journal switches to journald on Linux."""
+    if use_journal:
+        if not sys.platform.startswith('linux'):
+            with lock:
+                state['log_src'] = 'journald UNAVAILABLE (not linux)'
+                state['logs'].append("journald is linux-only — using /logs")
+        else:
+            _mon_journal_tail(state, lock, run, unit)
+            return
+    backoff = MON_BACKOFF_S
+    gen = [0]
+    while run[0]:
+        try:
+            req = urllib.request.Request(
+                BASE + '/logs?level=info',
+                headers={'Authorization': 'Bearer ' + secret['token']})
+            backoff = MON_BACKOFF_S
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                # a connected-but-quiet stream is healthy, not stale:
+                # the connection itself refreshes the freshness clock
+                with lock:
+                    state['log_src'] = state.get('log_src') or 'sing-box /logs'
+                    state['last']['logs'] = time.time()
+                while run[0]:
+                    line = resp.readline()
+                    if not line:
+                        break
+                    try:
+                        obj = json.loads(line.decode())
+                        payload = str(obj.get('payload', '')).strip()
+                    except (ValueError, UnicodeDecodeError):
+                        payload = line.decode(errors='replace').strip()
+                    if payload:
+                        with lock:
+                            state['log_src'] = 'sing-box /logs'
+                            state['logs'].append(payload)
+                            state['last']['logs'] = time.time()
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403) and not _mon_reauth(
+                    state, lock, secret, gen):
+                return
+        except Exception:
+            pass
+        if run[0]:
+            time.sleep(backoff)
+
+
+def _mon_journal_tail(state, lock, run, unit):
+    """journalctl -f as a line subprocess. Dies with the monitor.
+    errors='replace': a non-UTF8 journal byte must never kill the tail
+    thread silently."""
+    try:
+        p = subprocess.Popen(['journalctl', '--user', '-u', unit, '-f',
+                              '-o', 'cat'], stdout=subprocess.PIPE,
+                             text=True, bufsize=1, errors='replace')
+    except Exception as e:
+        with lock:
+            state['log_src'] = 'journald FAILED'
+            state['logs'].append(f"journalctl failed: {str(e)[:60]}")
+        return
+    with lock:
+        state['log_src'] = f'journald {unit}'
+    while run[0]:
+        line = p.stdout.readline()
+        if not line:
+            break
+        with lock:
+            state['logs'].append(line.rstrip())
+            state['last']['logs'] = time.time()
+    p.terminate()
+
+
+def _mon_ip_thread(state, lock, run):
+    """Exit-IP probe on its own clock — the render loop NEVER blocks on
+    a network call. Last verdict is kept with its age."""
+    while run[0]:
+        ip = probe(6)
+        with lock:
+            if ip:
+                state['ip'] = {'addr': ip, 'ts': time.time()}
+            elif not state.get('ip'):
+                state['ip'] = {'addr': '', 'ts': time.time()}
+        for _ in range(30):
+            if not run[0]:
+                break
+            time.sleep(0.5)
+
+
+def cmd_monitor(args=None):
+    """Live pane: throughput, per-tier rates, top talkers, logs."""
+    args = list(args or [])
+    use_journal = '--journal' in args
+    if '--journal' in args:
+        args.remove('--journal')
+    unit = 'doroga'
+    if '--unit' in args:
+        i = args.index('--unit')
+        args.pop(i)
+        unit = args.pop(i) if i < len(args) else 'doroga'
+    if not os.path.exists(CONF):
+        print("doroga is not built yet — run: doroga build  (or re-run the installer)")
+        sys.exit(1)
+    try:
+        token = load_cfg()['experimental']['clash_api']['secret']
+    except SystemExit:
+        raise
+    except Exception:
+        token = ''
+    secret = {'token': token}
+    lock = threading.Lock()
+    state = {'last': {}, 'logs': deque(maxlen=MON_LOG_LINES),
+             'sel': {}, 'ip': {}}
+    run = [True]
+    threads = [
+        threading.Thread(target=_mon_traffic_thread,
+                         args=(state, lock, secret, run), daemon=True),
+        threading.Thread(target=_mon_conns_thread,
+                         args=(state, lock, secret, run), daemon=True),
+        threading.Thread(target=_mon_logs_thread,
+                         args=(state, lock, secret, run, use_journal, unit),
+                         daemon=True),
+        threading.Thread(target=_mon_ip_thread,
+                         args=(state, lock, run), daemon=True),
+    ]
+    for t in threads:
+        t.start()
+    try:
+        if not sys.stdin.isatty():
+            # 2s: measured first /traffic tick lands ~1.0s after start
+            # (thread start + connect); a snapshot should reflect the
+            # connected sources, not the starting state
+            time.sleep(2.0)
+            print("\n".join(_mon_frame(state)))
+            print("(no tty — one snapshot; use a terminal for the live pane)")
+            return
+        while True:
+            with lock:
+                _mon_render(state)
+            time.sleep(0.7)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        run[0] = False
+        for t in threads:
+            t.join(timeout=1)
+
+
 def _ask(prompt):
     """Menu input that survives EOF (headless/pipe) instead of tracebacking."""
     try:
@@ -2201,6 +2683,7 @@ def cmd_menu():
         print(f" {b}2{x}) test deep        {b}6{x}) update rules/subs {b}10{x}) logs (engines)")
         print(f" {b}3{x}) start / stop     {b}7{x}) rebuild config    {b}11{x}) subscriptions")
         print(f" {b}4{x}) strategy         {b}8{x}) health check      {b}12{x}) uninstall")
+        print(f"                   {b}13{x}) live monitor")
         print(f" {b}q{x}) quit             (enter = refresh status)")
         print()
         print("\033[2mselect a number · enter = refresh status · q = quit\033[0m")
@@ -2295,6 +2778,8 @@ def cmd_menu():
             else:
                 print("aborted")
             _ask('\nenter to continue... ')
+        elif ch == '13':
+            cmd_monitor()  # Ctrl-C returns to this menu
         elif ch in ('q', 'Q'):
             return
         elif ch == '':
@@ -2316,7 +2801,7 @@ def main():
     arg = sys.argv[2] if len(sys.argv) > 2 else None
     m = {'run': cmd_run, 'status': cmd_status, 'switch': cmd_switch, 'test': cmd_test,
          'log': cmd_log, 'watchdog': cmd_watchdog, 'build': cmd_build, 'update': cmd_update,
-         'install': cmd_install, 'tun': cmd_tun,
+         'install': cmd_install, 'tun': cmd_tun, 'monitor': cmd_monitor,
          'stop': cmd_stop, 'start': cmd_start, 'restart': cmd_restart,
          'strategy': cmd_strategy, 'sub': cmd_sub,
          'zapret': cmd_zapret, 'awg': cmd_awg, 'reality-direct': cmd_reality_direct, 'revert': cmd_revert}
@@ -2341,6 +2826,8 @@ def main():
             cmd_build(force=(arg == 'force'))
         elif cmd == 'test':
             cmd_test(arg or '')
+        elif cmd == 'monitor':
+            m[cmd](sys.argv[2:])
         elif cmd in ('zapret', 'awg', 'reality-direct'):
             m[cmd](sys.argv[2:])
         else:

@@ -1,6 +1,6 @@
 """Tests for doroga's pure functions: URI parser, format converter, detection.
 Run: python3 ~/.doroga/test_doroga.py"""
-import json, os, shutil, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, threading, time, unittest
 import atexit
 import io
 import contextlib
@@ -2009,4 +2009,167 @@ class TestBuildLock(unittest.TestCase):
         from doroga import _build_lock, APP
         with _build_lock(timeout=0.5):
             self.assertTrue(os.path.exists(os.path.join(APP, 'build.lock')))
+
+
+class TestMonitor(unittest.TestCase):
+    """The monitor's pure layer: EMA, measured-dt rates, tier membership,
+    absence pruning, staleness, formatting, and the frame's named states.
+    Thread bodies stay thin; every decision lives in these functions."""
+
+    def test_ema_seeds_then_smooths(self):
+        self.assertEqual(doroga._mon_ema(None, 100.0), 100.0)
+        # k=0.3: 100 * 0.7 + 0 * 0.3 = 70
+        self.assertAlmostEqual(doroga._mon_ema(100.0, 0.0), 70.0)
+        self.assertAlmostEqual(doroga._mon_ema(100.0, 200.0), 130.0)
+
+    def test_human_bytes_binary_units(self):
+        self.assertEqual(doroga._mon_human(0), "0 B")
+        self.assertEqual(doroga._mon_human(1023), "1023 B")
+        self.assertEqual(doroga._mon_human(1024), "1.0 KB")
+        self.assertEqual(doroga._mon_human(1536, "/s"), "1.5 KB/s")
+        self.assertEqual(doroga._mon_human(5 * 1024 * 1024, "/s"), "5.0 MB/s")
+
+    def test_conn_rates_first_sighting_zero(self):
+        # a conn whose cumulative counters appear mid-window must not
+        # report its whole lifetime as an instant rate
+        up, down = doroga._mon_conn_rates(None, {'upload': 999, 'download': 999}, 1.0)
+        self.assertEqual((up, down), (0.0, 0.0))
+
+    def test_conn_rates_measured_dt_diff(self):
+        prev = (1000, 2000)
+        cur = {'upload': 3000, 'download': 8000}
+        up, down = doroga._mon_conn_rates(prev, cur, 2.0)
+        self.assertAlmostEqual(up, 1000.0)
+        self.assertAlmostEqual(down, 3000.0)
+
+    def test_conn_rates_counter_reset_clamped(self):
+        # core restart resets counters: the diff goes negative, the rate
+        # clamps at zero instead of printing a negative speed
+        up, down = doroga._mon_conn_rates((5000, 5000), {'upload': 10, 'download': 10}, 1.0)
+        self.assertEqual((up, down), (0.0, 0.0))
+
+    def test_tier_membership_not_index(self):
+        tiers = {'doroga-sb', 'auto-diana'}
+        # chain order on nested selector+urltest is unverified: ANY
+        # element matching wins, never index 0
+        self.assertEqual(doroga._mon_tier(['x', 'auto-diana', 'y'], tiers), 'auto-diana')
+        self.assertEqual(doroga._mon_tier(['auto-diana', 'x'], tiers), 'auto-diana')
+        self.assertEqual(doroga._mon_tier(['direct'], tiers), 'other')
+        self.assertEqual(doroga._mon_tier([], tiers), 'other')
+        self.assertEqual(doroga._mon_tier(None, tiers), 'other')
+
+    def test_prune_missing_two_strikes(self):
+        prev = {'a': (1, 1), 'b': (2, 2)}
+        missing = {}
+        doroga._mon_prune_missing(prev, {'b'}, missing)   # a absent once
+        self.assertIn('a', prev)
+        self.assertEqual(missing['a'], 1)
+        self.assertNotIn('b', missing)
+        doroga._mon_prune_missing(prev, set(), missing)   # a absent twice
+        self.assertNotIn('a', prev)
+        self.assertNotIn('a', missing)
+        self.assertIn('b', prev)                          # b absent once
+        self.assertEqual(missing['b'], 1)
+        doroga._mon_prune_missing(prev, {'b'}, missing)   # b seen again
+        self.assertIn('b', prev)
+        self.assertEqual(missing, {})
+
+    def test_stale_boundary(self):
+        now = time.time()
+        self.assertTrue(doroga._mon_stale(None, now))
+        self.assertFalse(doroga._mon_stale(now - 29, now))
+        self.assertTrue(doroga._mon_stale(now - 31, now))
+
+    def test_label_priority(self):
+        def c(**md):
+            return {'metadata': md}
+        self.assertEqual(doroga._mon_label(c(host='x.com', processPath='/b/firefox')), 'x.com')
+        self.assertEqual(doroga._mon_label(c(processPath='/b/firefox')), 'firefox')
+        self.assertEqual(doroga._mon_label(c(destinationIP='1.2.3.4', destinationPort='443')), '1.2.3.4:443')
+        self.assertEqual(doroga._mon_label(c()), '?:?')
+
+    def test_frame_named_states(self):
+        st = {'last': {}, 'logs': [], 'core_down': True, 'auth': 'failed',
+              'ip': {}}
+        frame = "\n".join(doroga._mon_frame(st))
+        self.assertIn("core DOWN (try: doroga start)", frame)
+        self.assertIn("api AUTH FAILED", frame)
+        self.assertIn("traffic STALE", frame)
+        self.assertIn("PROBE FAILED (tunnel dead or DPI window)", frame)
+        self.assertIn("watchdog: no state", frame)
+
+    def test_frame_happy_path(self):
+        st = {'last': {'traffic': time.time(), 'conns': time.time(),
+                       'logs': time.time()},
+              'logs': ['INFO[0000] sing-box started'],
+              'up_bps': 1536.0, 'down_bps': 10240.0,
+              'totals': {'up': 2048, 'down': 4096},
+              'tiers': {'auto-diana': {'conns': 2, 'up_bps': 100.0,
+                                       'down_bps': 900.0}},
+              'sel': {'now': 'auto-diana', 'all': ['doroga-sb', 'auto-diana']},
+              'delays': {'auto-diana': 120, 'doroga-sb': 0},
+              'talkers': [{'rate': '1.0 KB/s', 'label': 'x.com',
+                           'tier': 'auto-diana'}],
+              'ip': {'addr': '1.2.3.4', 'ts': time.time()}}
+        frame = "\n".join(doroga._mon_frame(st))
+        self.assertIn("sel auto-diana", frame)
+        self.assertIn("1.5 KB/s", frame)
+        self.assertIn("10.0 KB/s", frame)
+        self.assertIn("120ms", frame)
+        self.assertIn("exit ip 1.2.3.4 (age 0s)", frame)
+        # ORDER ranks doroga-sb before auto-diana; delay 0 renders as '-'
+        rows = [ln for ln in frame.splitlines() if ln.startswith("  tier")]
+        self.assertEqual(len(rows), 1)  # doroga-sb: no conns, no delay -> hidden
+
+    def test_frame_hides_empty_tiers(self):
+        st = {'last': {'conns': time.time()},
+              'tiers': {'doroga-sb': {'conns': 0, 'up_bps': 0.0,
+                                      'down_bps': 0.0}},
+              'sel': {'now': 'doroga-sb', 'all': ['doroga-sb']},
+              'delays': {'doroga-sb': 0}, 'logs': [], 'ip': {}}
+        frame = "\n".join(doroga._mon_frame(st))
+        self.assertNotIn("  tier doroga-sb", frame)
+
+    def test_watchdog_line_reads_state(self):
+        ws = os.path.join(doroga.APP, 'watchdog.state')
+        try:
+            with open(ws, 'w') as f:
+                json.dump({'tier': 'doroga-awg', 'ticks': 7}, f)
+            self.assertIn("watchdog: tier doroga-awg ticks 7",
+                          doroga._mon_watchdog_line())
+        finally:
+            if os.path.exists(ws):
+                os.unlink(ws)
+
+    def test_reauth_race_adopt_then_stop(self):
+        # two threads 401 together: the second must ADOPT the reload and
+        # retry, not die with a false AUTH FAILED; a 401 at the fresh
+        # secret stops with the named state (once-only reload contract)
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            conf = os.path.join(t, 'config.json')
+            json.dump({'experimental': {'clash_api': {'secret': 'fresh'}}},
+                      open(conf, 'w'))
+            real = doroga.CONF
+            doroga.CONF = conf
+            try:
+                lock = threading.Lock()
+                state = {}
+                secret = {'token': 'stale'}
+                g1, g2 = [0], [0]
+                self.assertTrue(doroga._mon_reauth(state, lock, secret, g1))
+                self.assertEqual(secret['token'], 'fresh')
+                self.assertEqual(g1[0], 1)
+                # the second thread's stale 401 adopts the reload
+                self.assertTrue(doroga._mon_reauth(state, lock, secret, g2))
+                self.assertEqual(g2[0], 1)
+                self.assertEqual(state.get('auth'), None)
+                # a 401 AT the fresh generation is fatal, named
+                self.assertFalse(doroga._mon_reauth(state, lock, secret, g2))
+                self.assertEqual(state['auth'], 'failed')
+                # exactly one reload happened (secret written once)
+                self.assertEqual(state.get('gen'), 1)
+            finally:
+                doroga.CONF = real
+
 
